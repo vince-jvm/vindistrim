@@ -1,0 +1,812 @@
+import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
+import { Image } from 'https://deno.land/x/imagescript@1.3.0/mod.ts';
+
+const corsHeaders = {
+  'Access-Control-Allow-Origin': '*',
+  'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type, x-cron-secret',
+  'Access-Control-Allow-Methods': 'POST, OPTIONS',
+};
+const json = (body: unknown, status = 200) =>
+  new Response(JSON.stringify(body), { status, headers: { ...corsHeaders, 'Content-Type': 'application/json' } });
+const GRAPH = 'https://graph.facebook.com';
+const text = (value: unknown, max = 2200) => typeof value === 'string' ? value.trim().slice(0, max) : '';
+const safeError = (error: unknown) => error instanceof Error ? error.message.slice(0, 800) : 'Social publishing failed.';
+const authorizationError = (message: string, status: number) => Object.assign(new Error(message), { httpStatus: status });
+
+type DiscoveredAccount = {
+  platform: 'facebook' | 'instagram';
+  external_account_id: string;
+  display_name: string;
+  page_id: string;
+  token: string;
+  expires_at: string | null;
+  permissions: string[];
+};
+
+const base64ToBytes = (value: string) => Uint8Array.from(atob(value), (character) => character.charCodeAt(0));
+const bytesToBase64 = (value: Uint8Array) => btoa(String.fromCharCode(...value));
+const key = async () => {
+  const secret = Deno.env.get('SOCIAL_TOKEN_ENCRYPTION_KEY') || '';
+  const bytes = base64ToBytes(secret);
+  if (bytes.byteLength !== 32) throw new Error('SOCIAL_TOKEN_ENCRYPTION_KEY must be a base64-encoded 32-byte key.');
+  return crypto.subtle.importKey('raw', bytes, 'AES-GCM', false, ['encrypt', 'decrypt']);
+};
+const encrypt = async (value: unknown, context: string) => {
+  const iv = crypto.getRandomValues(new Uint8Array(12));
+  const ciphertext = await crypto.subtle.encrypt(
+    { name: 'AES-GCM', iv, additionalData: new TextEncoder().encode(context) },
+    await key(),
+    new TextEncoder().encode(JSON.stringify(value)),
+  );
+  return `${bytesToBase64(iv)}.${bytesToBase64(new Uint8Array(ciphertext))}`;
+};
+const decrypt = async <T>(value: string, context: string): Promise<T> => {
+  const [iv, ciphertext] = value.split('.');
+  if (!iv || !ciphertext) throw new Error('Encrypted social credential is invalid.');
+  const plaintext = await crypto.subtle.decrypt(
+    { name: 'AES-GCM', iv: base64ToBytes(iv), additionalData: new TextEncoder().encode(context) },
+    await key(),
+    base64ToBytes(ciphertext),
+  );
+  return JSON.parse(new TextDecoder().decode(plaintext)) as T;
+};
+const hashState = async (value: string) => {
+  const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(value));
+  return [...new Uint8Array(digest)].map((byte) => byte.toString(16).padStart(2, '0')).join('');
+};
+const graphVersion = () => {
+  const version = Deno.env.get('META_GRAPH_API_VERSION') || '';
+  if (!/^v\d+\.\d+$/.test(version)) throw new Error('Set META_GRAPH_API_VERSION to a supported Graph API version.');
+  return version;
+};
+const oauthConfig = () => {
+  const appId = Deno.env.get('META_APP_ID') || '';
+  const appSecret = Deno.env.get('META_APP_SECRET') || '';
+  const redirectUri = Deno.env.get('META_OAUTH_REDIRECT_URI') || '';
+  if (!appId || !appSecret || !redirectUri) throw new Error('Configure META_APP_ID, META_APP_SECRET, and META_OAUTH_REDIRECT_URI.');
+  const redirect = new URL(redirectUri);
+  if (redirect.protocol !== 'https:' && redirect.hostname !== 'localhost') throw new Error('META_OAUTH_REDIRECT_URI must use HTTPS.');
+  return { appId, appSecret, redirectUri: redirect.toString() };
+};
+const graphRequest = async (path: string, token: string, init?: RequestInit) => {
+  const url = new URL(`${GRAPH}/${graphVersion()}/${path.replace(/^\/+/, '')}`);
+  let response: Response;
+  try {
+    response = await fetch(url, {
+      ...init,
+      headers: { Authorization: `Bearer ${token}`, ...(init?.headers || {}) },
+      signal: init?.signal || AbortSignal.timeout(25000),
+    });
+  } catch (error) {
+    const failure = new Error(safeError(error));
+    Object.assign(failure, { providerStatus: 0 });
+    throw failure;
+  }
+  const body = await response.json().catch(() => ({}));
+  if (!response.ok) {
+    const error = body.error || {};
+    const result = new Error(text(error.message, 500) || `Meta request failed (${response.status}).`);
+    Object.assign(result, { providerStatus: response.status, providerCode: Number(error.code) || 0 });
+    throw result;
+  }
+  return body;
+};
+const assertAdmin = async (db: ReturnType<typeof createClient>, token: string) => {
+  if (!token) throw authorizationError('Authentication required.', 401);
+  const { data: auth, error: authError } = await db.auth.getUser(token);
+  if (authError || !auth.user) throw authorizationError('Authentication required.', 401);
+  const { data: profile, error } = await db.from('users').select('role,is_admin').eq('id', auth.user.id).maybeSingle();
+  if (error) throw error;
+  if (!(profile?.is_admin || ['admin', 'super_admin', 'super'].includes(profile?.role))) throw authorizationError('Admin role required.', 403);
+  return auth.user;
+};
+
+const auditSocialAction = async (
+  db: ReturnType<typeof createClient>,
+  actorId: string,
+  actionName: string,
+  reason: string,
+  result: Record<string, unknown>,
+) => {
+  const { error } = await db.from('ai_agent_actions').insert({
+    action_type: 'execute', action_name: actionName, status: 'completed', mode: 'copilot',
+    reason, result, actor_id: actorId,
+  });
+  if (error) throw error;
+};
+
+const isOwnedStudioPath = (path: string, userId: string, projectId: string) =>
+  path.startsWith(`${userId}/${projectId}/`) && !path.split('/').some((segment) => segment === '.' || segment === '..');
+
+const validateSocialAsset = async (
+  db: ReturnType<typeof createClient>,
+  assetPath: string,
+  mediaType: 'image' | 'video',
+) => {
+  const { data: media, error } = await db.storage.from('marketing-studio').download(assetPath);
+  if (error || !media) throw error || new Error('The Studio media asset is unavailable.');
+  if (mediaType === 'image') {
+    if (!['image/jpeg', 'image/png'].includes(media.type) || media.size > 8 * 1024 * 1024) {
+      throw new Error('Social image must be a JPG or PNG no larger than 8 MB.');
+    }
+    const image = await Image.decode(new Uint8Array(await media.arrayBuffer()));
+    const ratio = image.width / image.height;
+    if (image.width < 320 || image.height < 320 || ratio < 0.8 || ratio > 1.91) {
+      throw new Error('Image dimensions are outside the supported feed range. Use at least 320 x 320 pixels and an aspect ratio between 4:5 and 1.91:1.');
+    }
+  } else if (!assetPath.toLowerCase().endsWith('.mp4') || media.size > 100 * 1024 * 1024 || media.type !== 'video/mp4') {
+    throw new Error('Social video must be an MP4 no larger than 100 MB.');
+  }
+};
+
+const listStudioProjects = async (db: ReturnType<typeof createClient>) => {
+  const { data, error } = await db.from('marketing_studio_projects')
+    .select('id,title,project_type,status,config,user_id,updated_at')
+    .eq('status', 'completed')
+    .order('updated_at', { ascending: false })
+    .limit(100);
+  if (error) throw error;
+  const projects = await Promise.all((data || []).map(async (project: Record<string, unknown>) => {
+    const config = project.config && typeof project.config === 'object' ? project.config as Record<string, unknown> : {};
+    const videoPath = typeof config.videoPath === 'string' ? config.videoPath : '';
+    const imagePath = typeof config.generatedImagePath === 'string' ? config.generatedImagePath : '';
+    const assetPath = videoPath || imagePath;
+    let previewUrl: string | null = null;
+    if (assetPath) {
+      if (!isOwnedStudioPath(assetPath, String(project.user_id), String(project.id))) throw new Error('Studio project contains an invalid private asset path.');
+      const { data: signed, error: signError } = await db.storage.from('marketing-studio').createSignedUrl(assetPath, 600);
+      if (signError) throw signError;
+      previewUrl = signed?.signedUrl || null;
+    }
+    return {
+      id: project.id, title: project.title, project_type: project.project_type, updated_at: project.updated_at,
+      media_type: videoPath ? 'video' : imagePath ? 'image' : 'text',
+      asset_path: assetPath || null,
+      preview_url: previewUrl,
+      caption: [config.headline, config.caption].filter((part) => typeof part === 'string' && part.trim()).join('\n\n'),
+    };
+  }));
+  return projects;
+};
+
+const validateVideoCompatibility = (config: Record<string, unknown>, platform: string) => {
+  const orientation = config.videoOrientation;
+  if (!['portrait', 'landscape', 'square'].includes(String(orientation))) {
+    throw new Error('Video format metadata is missing or unsupported. Reopen the Studio project and render the video again.');
+  }
+  if (platform === 'instagram' && orientation !== 'portrait') {
+    throw new Error('Instagram Reels require a portrait 9:16 Studio video. Choose Portrait and render a new video.');
+  }
+  if (![15, 30, 45, 60].includes(Number(config.duration))) {
+    throw new Error('The Studio video duration is outside the supported 15-60 second publishing range.');
+  }
+};
+
+const publishJob = async (db: ReturnType<typeof createClient>, job: Record<string, any>) => {
+  const { data: account, error: accountError } = await db.from('marketing_social_accounts')
+    .select('id,platform,external_account_id,display_name,token_ciphertext,token_expires_at,status')
+    .eq('id', job.account_id).maybeSingle();
+  if (accountError) throw accountError;
+  if (!account || account.status !== 'connected') throw new Error('The selected social account is disconnected. Reconnect it before publishing.');
+  if (job.media_type === 'video') {
+    const { data: project, error: projectError } = await db.from('marketing_studio_projects').select('config').eq('id', job.project_id).maybeSingle();
+    if (projectError) throw projectError;
+    if (!project?.config || typeof project.config !== 'object') throw new Error('The Studio project configuration is unavailable.');
+    validateVideoCompatibility(project.config as Record<string, unknown>, account.platform);
+  }
+  if (account.token_expires_at && Date.parse(account.token_expires_at) <= Date.now()) {
+    const { error: expiryError } = await db.from('marketing_social_accounts')
+      .update({ status: 'reconnect_required', last_error: 'Access token expired.', updated_at: new Date().toISOString() }).eq('id', account.id);
+    if (expiryError) throw expiryError;
+    throw new Error('Social account authorization expired. Reconnect the account before publishing.');
+  }
+  const token = (await decrypt<{ access_token: string }>(account.token_ciphertext, `${account.platform}:${account.external_account_id}`)).access_token;
+  let mediaUrl: string | null = null;
+  if (job.asset_path) {
+    if (job.media_type === 'image' || job.media_type === 'video') await validateSocialAsset(db, job.asset_path, job.media_type);
+    const { data: signed, error: signError } = await db.storage.from('marketing-studio').createSignedUrl(job.asset_path, 3600);
+    if (signError || !signed) throw signError || new Error('Could not create a secure media link.');
+    mediaUrl = signed.signedUrl;
+  }
+  if (account.platform === 'facebook') {
+    let result: Record<string, string>;
+    if (job.media_type === 'image' && mediaUrl) {
+      result = await graphRequest(`${encodeURIComponent(account.external_account_id)}/photos`, token, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ url: mediaUrl, caption: job.caption, published: true }),
+      });
+    } else if (job.media_type === 'video' && mediaUrl) {
+      result = await graphRequest(`${encodeURIComponent(account.external_account_id)}/videos`, token, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ file_url: mediaUrl, description: job.caption, published: true }),
+      });
+    } else {
+      result = await graphRequest(`${encodeURIComponent(account.external_account_id)}/feed`, token, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ message: job.caption }),
+      });
+    }
+    const postId = result.post_id || result.id;
+    if (!postId) throw new Error('Meta accepted no post identifier; publication was not confirmed.');
+    let publishedUrl: string | null = null;
+    try {
+      const details = await graphRequest(`${encodeURIComponent(postId)}?fields=permalink_url`, token);
+      publishedUrl = typeof details.permalink_url === 'string' ? details.permalink_url : null;
+    } catch (error) {
+      console.error('Facebook post was confirmed, but permalink lookup failed:', safeError(error));
+    }
+    return {
+      external_post_id: postId,
+      published_url: publishedUrl,
+      provider_state: {},
+    };
+  }
+
+  if (job.media_type === 'text' || !mediaUrl) throw new Error('Instagram professional accounts require an image or video creative.');
+  const isVideo = job.media_type === 'video';
+  if (isVideo && !mediaUrl.match(/\.(mp4)(\?|$)/i)) throw new Error('Instagram video publishing currently accepts MP4 assets only.');
+  const creation = await graphRequest(`${encodeURIComponent(account.external_account_id)}/media`, token, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(isVideo
+      ? { media_type: 'REELS', video_url: mediaUrl, caption: job.caption, share_to_feed: true }
+      : { image_url: mediaUrl, caption: job.caption }),
+  });
+  if (!creation.id) throw new Error('Instagram returned no media container identifier.');
+  const { error: containerUpdateError } = await db.from('marketing_social_publish_jobs').update({
+    status: 'processing', provider_state: { instagram_container_id: creation.id, waiting_for_media: true },
+    updated_at: new Date().toISOString(),
+  }).eq('id', job.id).eq('status', 'processing');
+  if (containerUpdateError) throw containerUpdateError;
+  return { waiting_for_media: true, provider_state: { instagram_container_id: creation.id } };
+};
+
+const processDueJobs = async (db: ReturnType<typeof createClient>) => {
+  if (Deno.env.get('SOCIAL_PUBLISHING_PAUSED') === 'true') return { processed: 0, paused: true };
+  const { error: cleanupError } = await db.from('marketing_social_oauth_states').delete().lt('expires_at', new Date().toISOString());
+  if (cleanupError) throw cleanupError;
+  const { data: due, error } = await db.from('marketing_social_publish_jobs')
+    .select('id,project_id,account_id,campaign_id,media_type,asset_path,caption,status,approval_status,scheduled_at,attempts,provider_state,claimed_at')
+    .in('status', ['pending', 'scheduled', 'processing'])
+    .in('approval_status', ['approved', 'not_required'])
+    .lte('scheduled_at', new Date().toISOString())
+    .order('scheduled_at', { ascending: true })
+    .limit(20);
+  if (error) throw error;
+  let processed = 0;
+  for (const job of due || []) {
+    if (job.status === 'processing' && job.provider_state?.instagram_container_id) {
+      let publicationStarted = false;
+      try {
+        const { data: pollClaimed, error: pollClaimError } = await db.rpc('claim_marketing_instagram_poll', { p_job_id: job.id });
+        if (pollClaimError) throw pollClaimError;
+        if (!pollClaimed) continue;
+        if (job.provider_state.publishing === true) {
+          const { error: unknownError } = await db.from('marketing_social_publish_jobs').update({
+            status: 'failed', provider_state: { ...job.provider_state, publication_outcome: 'unknown' },
+            error_message: 'Instagram publication may have completed, but confirmation was interrupted. Verify the account before retrying.',
+            updated_at: new Date().toISOString(),
+          }).eq('id', job.id).eq('status', 'processing');
+          if (unknownError) throw unknownError;
+          continue;
+        }
+        const { data: account, error: accountError } = await db.from('marketing_social_accounts')
+          .select('id,external_account_id,platform,token_ciphertext,status').eq('id', job.account_id).maybeSingle();
+        if (accountError) throw accountError;
+        if (!account || account.status !== 'connected') throw new Error('The Instagram account is no longer connected.');
+        const token = (await decrypt<{ access_token: string }>(account.token_ciphertext, `${account.platform}:${account.external_account_id}`)).access_token;
+        const containerId = String(job.provider_state.instagram_container_id);
+        const status = await graphRequest(`${encodeURIComponent(containerId)}?fields=status_code`, token);
+        if (status.status_code === 'ERROR' || status.status_code === 'EXPIRED') throw new Error(`Instagram media processing returned ${status.status_code}.`);
+        if (status.status_code !== 'FINISHED') continue;
+        const { error: startPublishError } = await db.from('marketing_social_publish_jobs').update({
+          provider_state: { instagram_container_id: containerId, publishing: true }, updated_at: new Date().toISOString(),
+        }).eq('id', job.id).eq('status', 'processing');
+        if (startPublishError) throw startPublishError;
+        publicationStarted = true;
+        const published = await graphRequest(`${encodeURIComponent(account.external_account_id)}/media_publish`, token, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ creation_id: containerId }),
+        });
+        if (!published.id) throw new Error('Instagram did not confirm a published post identifier.');
+        let publishedUrl: string | null = null;
+        let permalinkError: string | null = null;
+        try {
+          const details = await graphRequest(`${encodeURIComponent(published.id)}?fields=permalink`, token);
+          publishedUrl = typeof details.permalink === 'string' ? details.permalink : null;
+        } catch (error) {
+          permalinkError = safeError(error);
+          console.error('Instagram post was confirmed, but permalink lookup failed:', permalinkError);
+        }
+        const { error: publishUpdateError } = await db.from('marketing_social_publish_jobs').update({
+          status: 'published', external_post_id: published.id, published_url: publishedUrl, published_at: new Date().toISOString(),
+          provider_state: { instagram_container_id: containerId, publishing: false, ...(permalinkError ? { permalink_error: permalinkError } : {}) }, updated_at: new Date().toISOString(),
+        }).eq('id', job.id).eq('status', 'processing');
+        if (publishUpdateError) throw publishUpdateError;
+        const { error: syncError } = await db.from('marketing_social_accounts').update({ last_synced_at: new Date().toISOString(), last_error: null }).eq('id', account.id);
+        if (syncError) throw syncError;
+        processed++;
+      } catch (error) {
+        const { error: updateError } = await db.from('marketing_social_publish_jobs').update({
+          status: 'failed', error_message: safeError(error),
+          provider_state: publicationStarted || job.provider_state?.publishing
+            ? { ...job.provider_state, publishing: true, publication_outcome: 'unknown' }
+            : job.provider_state,
+          updated_at: new Date().toISOString(),
+        }).eq('id', job.id).eq('status', 'processing');
+        if (updateError) throw updateError;
+      }
+      continue;
+    }
+    if (job.status === 'processing') {
+      if (job.claimed_at && Date.parse(job.claimed_at) > Date.now() - 45_000) continue;
+      const { error: unknownError } = await db.from('marketing_social_publish_jobs').update({
+        status: 'failed', provider_state: { publication_outcome: 'unknown' },
+        error_message: 'The publishing worker stopped before confirming the result. Verify the account before retrying.',
+        updated_at: new Date().toISOString(),
+      }).eq('id', job.id).eq('status', 'processing');
+      if (unknownError) throw unknownError;
+      continue;
+    }
+    const { data: claim, error: claimError } = await db.rpc('claim_marketing_social_job', { p_job_id: job.id });
+    if (claimError) throw claimError;
+    if (!claim?.[0]?.claimed) continue;
+    let publicationResult: Record<string, unknown> | null = null;
+    try {
+      const result = await publishJob(db, job);
+      if (result.waiting_for_media) { processed++; continue; }
+      publicationResult = result;
+      const { error: updateError } = await db.from('marketing_social_publish_jobs').update({
+        status: 'published', external_post_id: result.external_post_id,
+        published_url: result.published_url, provider_state: result.provider_state,
+        published_at: new Date().toISOString(), error_message: null, updated_at: new Date().toISOString(),
+      }).eq('id', job.id).eq('status', 'processing');
+      if (updateError) throw updateError;
+      const { error: syncError } = await db.from('marketing_social_accounts').update({ last_synced_at: new Date().toISOString(), last_error: null }).eq('id', job.account_id);
+      if (syncError) throw syncError;
+      processed++;
+    } catch (error) {
+      const status = Number((error as { providerStatus?: number })?.providerStatus);
+      const retryable = status === 429;
+      const attempts = Number(job.attempts) + 1;
+      const outcomeUnknown = Boolean(publicationResult) || status >= 500 || status === 0;
+      const nextStatus = retryable && attempts < 3 && !outcomeUnknown ? 'scheduled' : 'failed';
+      const { error: jobUpdateError } = await db.from('marketing_social_publish_jobs').update({
+        status: nextStatus, error_message: safeError(error),
+        ...(outcomeUnknown ? {
+          provider_state: {
+            ...(job.provider_state || {}),
+            publication_outcome: 'unknown',
+            ...(publicationResult?.external_post_id ? { confirmed_external_post_id: publicationResult.external_post_id } : {}),
+          },
+        } : {}),
+        scheduled_at: nextStatus === 'scheduled' ? new Date(Date.now() + attempts * 60_000).toISOString() : job.scheduled_at,
+        updated_at: new Date().toISOString(),
+      }).eq('id', job.id).eq('status', 'processing');
+      if (jobUpdateError) throw jobUpdateError;
+      const { error: accountUpdateError } = await db.from('marketing_social_accounts').update({ last_error: safeError(error), updated_at: new Date().toISOString() }).eq('id', job.account_id);
+      if (accountUpdateError) throw accountUpdateError;
+    }
+  }
+  return { processed, paused: false };
+};
+
+Deno.serve(async (request) => {
+  if (request.method === 'OPTIONS') return new Response('ok', { headers: corsHeaders });
+  if (request.method !== 'POST') return json({ error: 'POST required.' }, 405);
+  const url = Deno.env.get('SUPABASE_URL') || '';
+  const serviceKey = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') || '';
+  if (!url || !serviceKey) return json({ error: 'Social publishing server configuration is incomplete.' }, 503);
+  const db = createClient(url, serviceKey);
+  let body: Record<string, unknown>;
+  try { body = await request.json(); }
+  catch { return json({ error: 'Expected a JSON request body.' }, 400); }
+  const action = text(body.action, 40);
+
+  try {
+    if (action === 'run_due') {
+      const cronSecret = Deno.env.get('AI_MARKETING_CRON_SECRET');
+      if (!cronSecret || request.headers.get('x-cron-secret') !== cronSecret) return json({ error: 'Scheduled publishing authentication failed.' }, 401);
+      return json(await processDueJobs(db));
+    }
+    const authorization = request.headers.get('authorization') || '';
+    let user;
+    try {
+      user = await assertAdmin(db, authorization.replace(/^Bearer\s+/i, ''));
+    } catch (error) {
+      const status = Number((error as { httpStatus?: number })?.httpStatus);
+      if (status === 401 || status === 403) return json({ error: safeError(error) }, status);
+      throw error;
+    }
+    if (action === 'oauth_start') {
+      const { appId, redirectUri } = oauthConfig();
+      const stateBytes = crypto.getRandomValues(new Uint8Array(32));
+      const state = bytesToBase64(stateBytes).replaceAll('+', '-').replaceAll('/', '_').replaceAll('=', '');
+      const stateHash = await hashState(state);
+      const expiresAt = new Date(Date.now() + 10 * 60_000).toISOString();
+      const { error } = await db.from('marketing_social_oauth_states').insert({ user_id: user.id, state_hash: stateHash, expires_at: expiresAt });
+      if (error) throw error;
+      const params = new URLSearchParams({
+        client_id: appId, redirect_uri: redirectUri, state,
+        response_type: 'code',
+        scope: 'pages_show_list,pages_read_engagement,pages_manage_posts,read_insights,instagram_basic,instagram_content_publish,instagram_manage_insights',
+      });
+      return json({ authorization_url: `https://www.facebook.com/${graphVersion()}/dialog/oauth?${params}` });
+    }
+    if (action === 'oauth_complete') {
+      const code = text(body.code, 4096);
+      const state = text(body.state, 256);
+      if (!code || !state) return json({ error: 'OAuth code and state are required.' }, 400);
+      const { data: oauthState, error } = await db.from('marketing_social_oauth_states')
+        .select('id,user_id,status,expires_at').eq('state_hash', await hashState(state)).eq('user_id', user.id).maybeSingle();
+      if (error) throw error;
+      if (!oauthState || oauthState.status !== 'pending' || Date.parse(oauthState.expires_at) <= Date.now()) return json({ error: 'OAuth state is expired or already used. Start account connection again.' }, 409);
+      const { appId, appSecret, redirectUri } = oauthConfig();
+      const shortParams = new URLSearchParams({ client_id: appId, client_secret: appSecret, redirect_uri: redirectUri, code });
+      const shortResponse = await fetch(`${GRAPH}/${graphVersion()}/oauth/access_token`, {
+        method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body: shortParams,
+        signal: AbortSignal.timeout(20000),
+      });
+      const shortToken = await shortResponse.json().catch(() => ({}));
+      if (!shortResponse.ok || typeof shortToken.access_token !== 'string') throw new Error(text(shortToken.error?.message, 500) || 'Meta OAuth code exchange failed.');
+      const longParams = new URLSearchParams({ grant_type: 'fb_exchange_token', client_id: appId, client_secret: appSecret, fb_exchange_token: shortToken.access_token });
+      const longResponse = await fetch(`${GRAPH}/${graphVersion()}/oauth/access_token`, {
+        method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body: longParams,
+        signal: AbortSignal.timeout(20000),
+      });
+      const longToken = await longResponse.json().catch(() => ({}));
+      if (!longResponse.ok || typeof longToken.access_token !== 'string') throw new Error(text(longToken.error?.message, 500) || 'Meta long-lived token exchange failed.');
+      const permissionData = await graphRequest('me/permissions', longToken.access_token);
+      const permissions = (permissionData.data || []).filter((entry: Record<string, unknown>) => entry.status === 'granted').map((entry: Record<string, unknown>) => String(entry.permission));
+      const pageData = await graphRequest('me/accounts?fields=id,name,access_token,tasks,instagram_business_account{id,username}', longToken.access_token);
+      const expiry = Number(longToken.expires_in || shortToken.expires_in) || 60 * 24 * 60 * 60;
+      const expiresAt = new Date(Date.now() + expiry * 1000).toISOString();
+      const discovered: DiscoveredAccount[] = [];
+      for (const page of pageData.data || []) {
+        if (!page.id || !page.access_token || !Array.isArray(page.tasks) || !page.tasks.includes('CREATE_CONTENT')) continue;
+        const pageId = String(page.id);
+        const pageToken = String(page.access_token);
+        discovered.push({
+          platform: 'facebook', external_account_id: pageId, display_name: String(page.name || 'Facebook Page'),
+          page_id: pageId, token: pageToken, expires_at: expiresAt, permissions,
+        });
+        if (page.instagram_business_account?.id) {
+          discovered.push({
+            platform: 'instagram', external_account_id: String(page.instagram_business_account.id),
+            display_name: String(page.instagram_business_account.username || page.name || 'Instagram professional account'),
+            page_id: pageId, token: pageToken, expires_at: expiresAt, permissions,
+          });
+        }
+      }
+      if (!discovered.length) return json({ error: 'No manageable Facebook Pages or linked Instagram professional accounts were found. Grant page access and the requested publishing permissions, then reconnect.' }, 409);
+      const ciphertext = await encrypt(discovered, oauthState.id);
+      const { data: updated, error: updateError } = await db.from('marketing_social_oauth_states')
+        .update({ status: 'exchanged', discovered_accounts_ciphertext: ciphertext })
+        .eq('id', oauthState.id).eq('status', 'pending').select('id').maybeSingle();
+      if (updateError) throw updateError;
+      if (!updated) return json({ error: 'OAuth state was already consumed. Start account connection again.' }, 409);
+      return json({ oauth_session_id: oauthState.id, accounts: discovered.map(({ platform, external_account_id, display_name, permissions, expires_at }) => ({ platform, external_account_id, display_name, permissions, expires_at })) });
+    }
+    if (action === 'list_accounts') {
+      const { data, error } = await db.from('marketing_social_accounts')
+        .select('id,platform,external_account_id,display_name,token_expires_at,permissions,status,last_synced_at,last_error,updated_at')
+        .neq('status', 'disconnected').order('created_at', { ascending: false });
+      if (error) throw error;
+      return json({ accounts: data || [] });
+    }
+    if (action === 'set_daily_limit') {
+      const limit = Number(body.limit);
+      if (!Number.isInteger(limit) || limit < 0 || limit > 100) return json({ error: 'Daily post limit must be a whole number from 0 to 100.' }, 400);
+      const { error } = await db.from('ai_agent_settings')
+        .update({ daily_social_post_limit: limit, updated_at: new Date().toISOString() }).eq('singleton', true);
+      if (error) throw error;
+      const { error: auditError } = await db.from('ai_agent_actions').insert({
+        action_type: 'execute', action_name: 'social_daily_limit_updated', status: 'completed', mode: 'copilot',
+        reason: 'Administrator updated the daily social publishing limit.',
+        result: { daily_social_post_limit: limit }, actor_id: user.id,
+      });
+      if (auditError) throw auditError;
+      return json({ limit });
+    }
+    if (action === 'get_settings') {
+      const { data, error } = await db.from('ai_agent_settings')
+        .select('daily_social_post_limit,mode,status').eq('singleton', true).single();
+      if (error) throw error;
+      return json({ settings: data });
+    }
+    if (action === 'connect_account') {
+      const sessionId = text(body.oauth_session_id, 64);
+      const accountId = text(body.external_account_id, 128);
+      const { data: oauthState, error } = await db.from('marketing_social_oauth_states')
+        .select('id,user_id,status,expires_at,discovered_accounts_ciphertext,connected_external_account_ids')
+        .eq('id', sessionId).eq('user_id', user.id).eq('status', 'exchanged').maybeSingle();
+      if (error) throw error;
+      if (!oauthState || Date.parse(oauthState.expires_at) <= Date.now() || !oauthState.discovered_accounts_ciphertext) return json({ error: 'Account selection expired. Connect the account again.' }, 409);
+      const candidates = await decrypt<DiscoveredAccount[]>(oauthState.discovered_accounts_ciphertext, oauthState.id);
+      const platform = text(body.platform, 20);
+      const candidate = candidates.find((item) => item.external_account_id === accountId && item.platform === platform);
+      if (!candidate) return json({ error: 'The selected account was not in this OAuth session.' }, 403);
+      const requiredPermissions = candidate.platform === 'facebook'
+        ? ['pages_manage_posts']
+        : ['instagram_basic', 'instagram_content_publish'];
+      const missingPermissions = requiredPermissions.filter((permission) => !candidate.permissions.includes(permission));
+      if (missingPermissions.length) return json({ error: `Meta did not grant required ${candidate.platform} permissions: ${missingPermissions.join(', ')}. Reconnect and approve the requested permissions.` }, 403);
+      if ((oauthState.connected_external_account_ids || []).includes(`${candidate.platform}:${candidate.external_account_id}`)) {
+        return json({ already_connected: true });
+      }
+      const { data: account, error: upsertError } = await db.from('marketing_social_accounts').upsert({
+        platform: candidate.platform, external_account_id: candidate.external_account_id,
+        display_name: candidate.display_name,
+        token_ciphertext: await encrypt({ access_token: candidate.token }, `${candidate.platform}:${candidate.external_account_id}`),
+        token_expires_at: candidate.expires_at, permissions: candidate.permissions, status: 'connected',
+        connected_by: user.id, last_synced_at: new Date().toISOString(), last_error: null, updated_at: new Date().toISOString(),
+      }, { onConflict: 'platform,external_account_id' })
+        .select('id,platform,external_account_id,display_name,token_expires_at,permissions,status,last_synced_at,updated_at').single();
+      if (upsertError) throw upsertError;
+      const connectedIds = [...new Set([...(oauthState.connected_external_account_ids || []), `${candidate.platform}:${candidate.external_account_id}`])];
+      const { error: selectionError } = await db.from('marketing_social_oauth_states')
+        .update({ connected_external_account_ids: connectedIds }).eq('id', oauthState.id);
+      if (selectionError) throw selectionError;
+      const { error: auditError } = await db.from('ai_agent_actions').insert({
+        action_type: 'execute', action_name: 'social_account_connected', status: 'completed', mode: 'copilot',
+        reason: `Administrator connected an authorized ${candidate.platform} publishing account.`,
+        result: { social_account_id: account.id, platform: account.platform }, actor_id: user.id,
+      });
+      if (auditError) throw auditError;
+      return json({ account });
+    }
+    if (action === 'oauth_finish') {
+      const sessionId = text(body.oauth_session_id, 64);
+      const { error } = await db.from('marketing_social_oauth_states')
+        .delete().eq('id', sessionId).eq('user_id', user.id).eq('status', 'exchanged');
+      if (error) throw error;
+      return json({ completed: true });
+    }
+    if (action === 'disconnect_account') {
+      const accountId = text(body.account_id, 64);
+      const { data: account, error } = await db.from('marketing_social_accounts')
+        .update({ status: 'disconnected', token_ciphertext: '', last_error: null, updated_at: new Date().toISOString() })
+        .eq('id', accountId).neq('status', 'disconnected')
+        .select('id,platform,external_account_id').maybeSingle();
+      if (error) throw error;
+      if (!account) return json({ error: 'Connected account not found.' }, 404);
+      const { error: jobsError } = await db.from('marketing_social_publish_jobs')
+        .update({ status: 'cancelled', error_message: 'The connected social account was disconnected.', updated_at: new Date().toISOString() })
+        .eq('account_id', account.id).in('status', ['pending', 'scheduled']);
+      if (jobsError) throw jobsError;
+      const { error: auditError } = await db.from('ai_agent_actions').insert({
+        action_type: 'execute', action_name: 'social_account_disconnected', status: 'completed', mode: 'copilot',
+        reason: `Administrator disconnected a ${account.platform} publishing account.`,
+        result: { social_account_id: account.id, platform: account.platform }, actor_id: user.id,
+      });
+      if (auditError) throw auditError;
+      return json({ disconnected: true });
+    }
+    if (action === 'list_projects') return json({ projects: await listStudioProjects(db) });
+    if (action === 'list_jobs') {
+      const { data, error } = await db.from('marketing_social_publish_jobs')
+        .select('id,project_id,account_id,campaign_id,media_type,asset_path,caption,status,approval_status,scheduled_at,external_post_id,published_url,error_message,attempts,created_at,published_at,provider_state,marketing_social_accounts(platform,display_name,external_account_id),marketing_studio_projects(title)')
+        .order('scheduled_at', { ascending: false }).limit(100);
+      if (error) throw error;
+      return json({ jobs: data || [] });
+    }
+    if (action === 'list_metrics') {
+      const { data, error } = await db.from('marketing_social_post_metrics')
+        .select('job_id,platform,reach,impressions,engagement,clicks,raw_metrics,synced_at,error_message')
+        .order('synced_at', { ascending: false }).limit(100);
+      if (error) throw error;
+      return json({ metrics: data || [] });
+    }
+    if (action === 'sync_metrics') {
+      const { data: publishedJobs, error: jobsError } = await db.from('marketing_social_publish_jobs')
+        .select('id,account_id,external_post_id,account:marketing_social_accounts(platform,external_account_id,token_ciphertext)')
+        .eq('status', 'published').not('external_post_id', 'is', null)
+        .order('published_at', { ascending: false }).limit(25);
+      if (jobsError) throw jobsError;
+      let synced = 0;
+      let failed = 0;
+      for (const job of publishedJobs || []) {
+        const account = Array.isArray(job.account) ? job.account[0] : job.account;
+        if (!account) continue;
+        try {
+          const token = (await decrypt<{ access_token: string }>(account.token_ciphertext, `${account.platform}:${account.external_account_id}`)).access_token;
+          const metricsResponse = account.platform === 'facebook'
+            ? await graphRequest(`${encodeURIComponent(job.external_post_id)}/insights?metric=post_impressions,post_engaged_users,post_clicks`, token)
+            : await graphRequest(`${encodeURIComponent(job.external_post_id)}/insights?metric=reach,likes,comments,saved,shares`, token);
+          const values: Record<string, number> = {};
+          for (const metric of metricsResponse.data || metricsResponse.insights?.data || []) {
+            const rawValue = Array.isArray(metric.values) ? metric.values[0]?.value : metric.value;
+            const value = Number(rawValue);
+            if (Number.isFinite(value) && value >= 0) values[String(metric.name)] = value;
+          }
+          const reach = values.reach ?? null;
+          const impressions = values.post_impressions ?? values.impressions ?? null;
+          const engagement = values.post_engaged_users ?? (account.platform === 'instagram'
+            ? ['likes', 'comments', 'saved', 'shares'].reduce((total, key) => total + (values[key] || 0), 0)
+            : null);
+          const clicks = values.post_clicks ?? values.clicks ?? null;
+          if (!Object.keys(values).length) throw new Error('Meta did not return any supported post metrics.');
+          const { error: metricError } = await db.from('marketing_social_post_metrics').upsert({
+            job_id: job.id, platform: account.platform, reach, impressions, engagement, clicks,
+            raw_metrics: values, synced_at: new Date().toISOString(), error_message: null,
+          });
+          if (metricError) throw metricError;
+          synced++;
+        } catch (error) {
+          const message = safeError(error);
+          const { error: metricError } = await db.from('marketing_social_post_metrics').upsert({
+            job_id: job.id, platform: account.platform, raw_metrics: {}, synced_at: new Date().toISOString(), error_message: message,
+          });
+          if (metricError) throw metricError;
+          failed++;
+        }
+      }
+      return json({ attempted: (publishedJobs || []).length, synced, failed });
+    }
+    if (action === 'generate_captions') {
+      const brief = text(body.brief, 1200);
+      const projectTitle = text(body.project_title, 160);
+      if (!brief || !projectTitle) return json({ error: 'A project and campaign brief are required.' }, 400);
+      const { requestMarketingJson, marketingModelStatus } = await import('../_shared/marketingModel.ts');
+      if (!marketingModelStatus().configured) return json({ error: 'Configure the selected server-side text model before generating platform captions.' }, 503);
+      const result = await requestMarketingJson(Deno.env.get('OPENAI_API_KEY'),
+        'Generate honest Facebook and Instagram organic post captions for the supplied business campaign. Do not invent claims, offers, testimonials, or results. Return JSON with facebook and instagram strings, each with a concise hook, useful description, clear call to action, and relevant hashtags. Keep each under 2000 characters.',
+        JSON.stringify({ project_title: projectTitle, brief }), 900);
+      let captions: Record<string, unknown>;
+      try { captions = JSON.parse(result); }
+      catch { return json({ error: 'The AI returned malformed platform captions. Retry the request.' }, 502); }
+      return json({ captions: { facebook: text(captions.facebook), instagram: text(captions.instagram) } });
+    }
+    if (action === 'create_jobs') {
+      const projectId = text(body.project_id, 64);
+      const accountIds = Array.isArray(body.account_ids) ? [...new Set(body.account_ids.filter((value): value is string => typeof value === 'string'))].slice(0, 10) : [];
+      const captions = body.captions && typeof body.captions === 'object' ? body.captions as Record<string, unknown> : {};
+      const scheduledAt = typeof body.scheduled_at === 'string' ? Date.parse(body.scheduled_at) : Number.NaN;
+      const clientRequestId = text(body.idempotency_key, 64);
+      const requestedCampaignId = text(body.campaign_id, 64);
+      if (!/^[0-9a-f-]{36}$/i.test(projectId) || !accountIds.length || !/^[0-9a-f-]{36}$/i.test(clientRequestId)) return json({ error: 'Choose a saved Studio project and connected accounts. Retry requests need a valid idempotency key.' }, 400);
+      if (requestedCampaignId && !/^[0-9a-f-]{36}$/i.test(requestedCampaignId)) return json({ error: 'The selected campaign identifier is invalid.' }, 400);
+      if (!Number.isFinite(scheduledAt) || scheduledAt < Date.now() - 60_000 || scheduledAt > Date.now() + 365 * 24 * 60 * 60_000) return json({ error: 'Choose a valid publication time within the next year.' }, 400);
+      const { data: project, error: projectError } = await db.from('marketing_studio_projects')
+        .select('id,title,project_type,status,config,user_id').eq('id', projectId).eq('status', 'completed').maybeSingle();
+      if (projectError) throw projectError;
+      if (!project) return json({ error: 'The selected completed Studio project was not found.' }, 404);
+      const config = project.config && typeof project.config === 'object' ? project.config as Record<string, unknown> : {};
+      const videoPath = typeof config.videoPath === 'string' ? config.videoPath : '';
+      const imagePath = typeof config.generatedImagePath === 'string' ? config.generatedImagePath : '';
+      const mediaType = videoPath ? 'video' : imagePath ? 'image' : 'text';
+      const assetPath = videoPath || imagePath || null;
+      if (assetPath) {
+        if (!isOwnedStudioPath(assetPath, String(project.user_id), String(project.id))) return json({ error: 'The selected media is not a private asset belonging to this Studio project.' }, 403);
+        const { data: asset, error: assetError } = await db.from('marketing_studio_assets')
+          .select('id,asset_kind,storage_path,metadata').eq('project_id', projectId).eq('storage_path', assetPath).maybeSingle();
+        if (assetError) throw assetError;
+        if (!asset || !['generated_image', 'video'].includes(asset.asset_kind)) return json({ error: 'The project media is not a verified generated Studio asset.' }, 409);
+        if (mediaType === 'video' && asset.metadata?.provider !== 'ffmpeg') return json({ error: 'Only videos rendered by the VindiStream Studio renderer can be published.' }, 409);
+        const maxBytes = mediaType === 'video' ? 100 * 1024 * 1024 : 8 * 1024 * 1024;
+        if (Number(asset.metadata?.size) > maxBytes) return json({ error: `Media exceeds the ${mediaType === 'video' ? '100 MB' : '8 MB'} publishing limit.` }, 413);
+        if (mediaType === 'video' && !assetPath.toLowerCase().endsWith('.mp4')) return json({ error: 'Only MP4 video assets can be queued.' }, 400);
+        if (mediaType === 'image' || mediaType === 'video') {
+          try {
+            await validateSocialAsset(db, assetPath, mediaType);
+          } catch (error) {
+            return json({ error: safeError(error) }, 400);
+          }
+        }
+      }
+      const { data: accounts, error: accountsError } = await db.from('marketing_social_accounts')
+        .select('id,platform,status,token_expires_at').in('id', accountIds);
+      if (accountsError) throw accountsError;
+      if (accounts?.length !== accountIds.length || accounts.some((account: Record<string, unknown>) => account.status !== 'connected' || (account.token_expires_at && Date.parse(String(account.token_expires_at)) <= Date.now()))) {
+        return json({ error: 'One or more selected accounts are disconnected or need reconnection.' }, 409);
+      }
+      if (mediaType === 'video') {
+        try {
+          for (const account of accounts) validateVideoCompatibility(config, String(account.platform));
+        } catch (error) {
+          return json({ error: safeError(error) }, 400);
+        }
+      }
+      if (accounts.some((account: Record<string, unknown>) => account.platform === 'instagram' && mediaType === 'text')) return json({ error: 'Instagram accounts require a poster or video asset.' }, 400);
+      const { data: settings, error: settingsError } = await db.from('ai_agent_settings').select('mode,status,daily_social_post_limit').eq('singleton', true).single();
+      if (settingsError) throw settingsError;
+      if (settings.status !== 'active' || Deno.env.get('SOCIAL_PUBLISHING_PAUSED') === 'true') return json({ error: 'Social publishing is paused. Resume it before scheduling posts.' }, 423);
+      const needsApproval = settings.mode !== 'autonomous';
+      const jobs = [];
+      for (const account of accounts) {
+        const caption = text(captions[account.platform]);
+        if (!caption) return json({ error: `A ${account.platform} caption is required.` }, 400);
+        jobs.push({
+          project_id: projectId, account_id: account.id, media_type: mediaType, asset_path: assetPath,
+          caption, status: needsApproval ? 'pending' : scheduledAt > Date.now() ? 'scheduled' : 'pending',
+          approval_status: needsApproval ? 'pending' : 'not_required',
+          scheduled_at: new Date(scheduledAt).toISOString(), created_by: user.id,
+          campaign_id: requestedCampaignId || null,
+          idempotency_key: `${user.id}:${clientRequestId}:${account.id}`,
+        });
+      }
+      const requestKeys = jobs.map((job: Record<string, unknown>) => job.idempotency_key as string);
+      const { data: previousJobs, error: previousError } = await db.from('marketing_social_publish_jobs')
+        .select('id,account_id,status,approval_status,scheduled_at,idempotency_key').in('idempotency_key', requestKeys);
+      if (previousError) throw previousError;
+      const existingKeys = new Set((previousJobs || []).map((job: Record<string, unknown>) => job.idempotency_key));
+      const toInsert = jobs.filter((job: Record<string, unknown>) => !existingKeys.has(job.idempotency_key));
+      const { data: insertedJobs, error: insertError } = toInsert.length
+        ? await db.from('marketing_social_publish_jobs').insert(toInsert).select('id,account_id,status,approval_status,scheduled_at,idempotency_key')
+        : { data: [], error: null };
+      if (insertError) throw insertError;
+      const data = [...(previousJobs || []), ...(insertedJobs || [])];
+      const { error: auditError } = await db.from('ai_agent_actions').insert({
+        action_type: needsApproval ? 'plan' : 'execute', action_name: 'social_publish_jobs_created',
+        status: needsApproval ? 'pending' : 'completed', mode: settings.mode,
+        reason: needsApproval ? 'Social publishing jobs await administrator approval.' : 'Administrator queued social posts within the configured daily post limit.',
+        result: { project_id: projectId, job_ids: (data || []).map((job: Record<string, unknown>) => job.id), account_count: accountIds.length },
+        actor_id: user.id,
+      });
+      if (auditError) throw auditError;
+      return json({ jobs: data || [], approval_required: needsApproval });
+    }
+    if (action === 'approve_job') {
+      const jobId = text(body.job_id, 64);
+      const { data, error } = await db.from('marketing_social_publish_jobs').update({
+        approval_status: 'approved', status: 'scheduled',
+        updated_at: new Date().toISOString(),
+      }).eq('id', jobId).eq('status', 'pending').eq('approval_status', 'pending')
+        .select('id,status,scheduled_at,account_id').maybeSingle();
+      if (error) throw error;
+      if (!data) return json({ error: 'This job is not awaiting approval.' }, 409);
+      await auditSocialAction(db, user.id, 'social_publish_job_approved', 'Administrator approved a queued social post.', { job_id: data.id, scheduled_at: data.scheduled_at });
+      return json({ job: data });
+    }
+    if (action === 'edit_job') {
+      const jobId = text(body.job_id, 64);
+      const caption = text(body.caption, 2200);
+      const scheduledAt = typeof body.scheduled_at === 'string' ? Date.parse(body.scheduled_at) : Number.NaN;
+      if (!caption || !Number.isFinite(scheduledAt) || scheduledAt < Date.now() - 60_000 || scheduledAt > Date.now() + 365 * 24 * 60 * 60_000) {
+        return json({ error: 'Provide a caption and a valid publication time within the next year.' }, 400);
+      }
+      const { data, error } = await db.from('marketing_social_publish_jobs').update({
+        caption, scheduled_at: new Date(scheduledAt).toISOString(), updated_at: new Date().toISOString(),
+      }).eq('id', jobId).in('status', ['pending', 'scheduled'])
+        .select('id,status,scheduled_at,caption,approval_status').maybeSingle();
+      if (error) throw error;
+      if (!data) return json({ error: 'Only pending or scheduled posts can be edited.' }, 409);
+      await auditSocialAction(db, user.id, 'social_publish_job_edited', 'Administrator edited a queued social post.', { job_id: data.id, scheduled_at: data.scheduled_at });
+      return json({ job: data });
+    }
+    if (action === 'cancel_job') {
+      const jobId = text(body.job_id, 64);
+      const { data, error } = await db.from('marketing_social_publish_jobs').update({ status: 'cancelled', updated_at: new Date().toISOString() })
+        .eq('id', jobId).in('status', ['pending', 'scheduled']).select('id,status').maybeSingle();
+      if (error) throw error;
+      if (!data) return json({ error: 'Only pending or scheduled posts can be cancelled.' }, 409);
+      await auditSocialAction(db, user.id, 'social_publish_job_cancelled', 'Administrator cancelled a queued social post.', { job_id: data.id });
+      return json({ job: data });
+    }
+    if (action === 'retry_job') {
+      const jobId = text(body.job_id, 64);
+      const { data: failedJob, error: failedJobError } = await db.from('marketing_social_publish_jobs')
+        .select('id,provider_state,status,approval_status,attempts').eq('id', jobId).maybeSingle();
+      if (failedJobError) throw failedJobError;
+      if (failedJob?.provider_state?.publication_outcome === 'unknown') {
+        return json({ error: 'The platform response was ambiguous. Verify the account for an existing post before retrying to avoid publishing a duplicate.' }, 409);
+      }
+      const { data, error } = await db.from('marketing_social_publish_jobs').update({
+        status: 'pending', scheduled_at: new Date().toISOString(), error_message: null, provider_state: {},
+        updated_at: new Date().toISOString(),
+      }).eq('id', jobId).eq('status', 'failed').lt('attempts', 3).eq('approval_status', 'approved')
+        .select('id,status').maybeSingle();
+      if (error) throw error;
+      if (!data) return json({ error: 'This failed post cannot be retried. Check its status, approval, and attempt limit.' }, 409);
+      await auditSocialAction(db, user.id, 'social_publish_job_retried', 'Administrator requested a retry for a confirmed failed social post.', { job_id: data.id });
+      return json({ job: data });
+    }
+    return json({ error: 'Unsupported social publishing action.' }, 400);
+  } catch (error) {
+    return json({ error: safeError(error) }, 500);
+  }
+});

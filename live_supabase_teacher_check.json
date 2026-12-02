@@ -1,0 +1,10 @@
+{
+  "teacherError": {
+    "message": "Invalid API key"
+  },
+  "teachers": [],
+  "classesError": {
+    "message": "Invalid API key"
+  },
+  "classes": []
+}

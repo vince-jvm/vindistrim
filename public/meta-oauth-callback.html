@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="referrer" content="no-referrer">
+    <title>Connecting Meta account | VindiStream</title>
+    <style>
+      body { margin: 0; min-height: 100vh; display: grid; place-items: center; background: #020617; color: #e2e8f0; font: 16px system-ui, sans-serif; }
+      main { max-width: 32rem; padding: 2rem; text-align: center; }
+    </style>
+  </head>
+  <body>
+    <main><h1>Meta account connection</h1><p id="status">Returning securely to VindiStream…</p></main>
+    <script>
+      const params = new URLSearchParams(window.location.search);
+      const code = params.get('code');
+      const state = params.get('state');
+      const error = params.get('error_description') || params.get('error');
+      window.history.replaceState({}, '', window.location.pathname);
+      const message = {
+        type: 'vindi-meta-oauth-callback',
+        code: code || '',
+        state: state || '',
+        error: error || '',
+      };
+
+      if ((code && state) || error) {
+        if (window.opener && !window.opener.closed) {
+          window.opener.postMessage(message, window.location.origin);
+        }
+        if ('BroadcastChannel' in window) {
+          const channel = new BroadcastChannel('vindi-meta-oauth');
+          channel.postMessage(message);
+          channel.close();
+        }
+        document.getElementById('status').textContent = error
+          ? 'Authorization was not completed. Return to the VindiStream Marketing Studio tab for details.'
+          : 'Authorization returned. You can close this window.';
+        window.setTimeout(() => window.close(), 1200);
+      } else {
+        document.getElementById('status').textContent = 'The authorization response was incomplete. Close this window and try again.';
+      }
+    </script>
+  </body>
+</html>

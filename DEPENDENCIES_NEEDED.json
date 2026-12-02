@@ -1,0 +1,113 @@
+{
+  "_comment": "These dependencies need to be added to package.json for full production Academic AI implementation",
+  "dependencies_to_add": {
+    "description": "Add these to the existing 'dependencies' section",
+    "backend": {
+      "express": "^4.18.2 - Web server framework",
+      "fastify": "^4.22.0 - Fast, low overhead web framework",
+      "@fastify/multipart": "^9.0.0 - Multipart parsing for Fastify",
+      "@fastify/sensible": "^5.0.0 - Fastify utilities",
+      "@fastify/helmet": "^9.0.0 - Security headers for Fastify",
+      "cors": "^2.8.5 - Cross-origin resource sharing",
+      "helmet": "^7.1.0 - Security headers",
+      "morgan": "^1.10.0 - HTTP request logger",
+      "express-rate-limit": "^7.1.0 - Rate limiting middleware"
+    },
+    "file_handling": {
+      "formidable": "^2.1.0 - Multipart form parsing for file uploads",
+      "node-fetch": "^3.3.2 - Fetch API for Node.js"
+    },
+    "http_client": {
+      "axios": "^1.6.2 - Promise-based HTTP client"
+    },
+    "environment": {
+      "dotenv": "^16.3.1 - Environment variable loading"
+    },
+    "database_optional": {
+      "@supabase/supabase-js": "^2.38.1 - Already in project",
+      "redis": "^4.6.0 - Optional: For caching (only if REDIS_URL is set)"
+    },
+    "document_processing": {
+      "pdf-parse": "^1.1.1 - PDF text extraction",
+      "mammoth": "^1.6.0 - DOCX to HTML conversion",
+      "tesseract.js": "^5.0.4 - OCR for images"
+    }
+  },
+  "devDependencies_to_add": {
+    "description": "Add these to the existing 'devDependencies' section",
+    "types": {
+      "@types/express": "^4.17.17 - TypeScript types for Express",
+      "@types/node": "^20.8.0 - TypeScript types for Node.js",
+      "@types/formidable": "^2.0.5 - TypeScript types for formidable"
+    },
+    "backend_dev": {
+      "ts-node": "^10.9.1 - Run TypeScript directly",
+      "nodemon": "^3.0.1 - Auto-reload on file changes"
+    },
+    "testing": {
+      "vitest": "^0.34.0 - Already in project",
+      "supertest": "^6.3.3 - HTTP assertion library for API testing"
+    },
+    "linting": {
+      "prettier": "^3.0.3 - Code formatter",
+      "chalk": "^5.3.0 - Colored terminal output"
+    }
+  },
+  "scripts_to_add": {
+    "description": "Add these to the existing 'scripts' section",
+    "api:dev": "ts-node --esm server.ts - Start Express API in development",
+    "api:build": "tsc server.ts --outDir dist - Build API for production",
+    "api:start": "node dist/server.js - Start built API server",
+    "check:production": "ts-node --esm scripts/check-production-ready.ts - Run production readiness checks",
+    "setup:db": "supabase migration up - Deploy database migrations",
+    "test:api": "vitest - Run all tests",
+    "start:all": "concurrently npm run dev npm run api:dev - Run both frontend and API"
+  },
+  "installation_instructions": {
+    "step_1_core_dependencies": "npm install express cors helmet morgan express-rate-limit formidable dotenv",
+    "step_2_http_client": "npm install axios node-fetch",
+    "step_3_document_processing": "npm install pdf-parse mammoth tesseract.js",
+    "step_4_dev_dependencies": "npm install --save-dev @types/express @types/node ts-node nodemon supertest chalk",
+    "step_5_optional_caching": "npm install redis (only if using caching)",
+    "step_6_concurrent_runner": "npm install --save-dev concurrently (for running dev + api together)"
+  },
+  "configuration_after_install": {
+    "step_1_environment": "Copy .env.local.example to .env.local and configure all variables",
+    "step_2_database": "Run: npm run setup:db (or execute SQL manually in Supabase dashboard)",
+    "step_3_validate": "npm run check:production (validates all systems are configured)",
+    "step_4_test": "npm run test:api (runs API tests)",
+    "step_5_start": "npm run start:all (starts frontend + API)"
+  },
+  "import_paths_for_api_handlers": {
+    "description": "When creating api-handlers directory, follow this pattern",
+    "location": "src/api-handlers/",
+    "files": {
+      "upload.ts": "export async function handleUpload(req, res) { }",
+      "generate.ts": "export async function handleGenerate(req, res) { }",
+      "expand.ts": "export async function handleExpand(req, res) { }",
+      "research.ts": "export async function handleResearch(req, res) { }",
+      "citations.ts": "export async function handleCitations(req, res, method) { }",
+      "sessions.ts": "export async function handleSessions(req, res, method) { }",
+      "feedback.ts": "export async function handleFeedback(req, res) { }",
+      "health.ts": "export async function handleHealth(req, res) { }"
+    }
+  },
+  "docker_optional": {
+    "description": "For containerized deployment, add to root directory",
+    "Dockerfile": "Multi-stage build for frontend + API",
+    "docker-compose.yml": "Development environment with Supabase + Ollama",
+    ".dockerignore": "Exclude unnecessary files"
+  },
+  "ci_cd_optional": {
+    "description": "For automated testing and deployment",
+    ".github/workflows/test.yml": "Run tests on push",
+    ".github/workflows/deploy.yml": "Deploy to production",
+    ".github/workflows/check.yml": "Production readiness check"
+  },
+  "quick_copy_paste_commands": {
+    "install_all": "npm install express cors helmet morgan express-rate-limit formidable dotenv axios node-fetch pdf-parse mammoth tesseract.js && npm install --save-dev @types/express @types/node ts-node nodemon supertest chalk concurrently",
+    "configure": "cp .env.local.example .env.local && echo 'Edit .env.local with your values'",
+    "verify": "npm run check:production",
+    "start_development": "npm run start:all"
+  }
+}
