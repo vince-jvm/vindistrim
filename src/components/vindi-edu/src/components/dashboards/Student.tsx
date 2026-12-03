@@ -441,20 +441,28 @@ export default function Student({ onUpgradeRole }: { onUpgradeRole?: () => void 
           </aside>
         </>
       ) : (
-        <section className="vindi-edu-student-page-header">
-          <button type="button" onClick={() => setTab('dashboard')} className="vindi-edu-student-back-button">
+        <section className={`vindi-edu-student-page-header ${tab === 'ai-assistance' ? 'vindi-edu-ai-page-header' : ''}`}>
+          <button
+            type="button"
+            onClick={() => setTab('dashboard')}
+            className="vindi-edu-student-back-button"
+            aria-label="Back to Dashboard"
+            title="Back to Dashboard"
+          >
             <ArrowLeft aria-hidden="true" />
-            <span>Back to Dashboard</span>
+            {tab !== 'ai-assistance' && <span>Back to Dashboard</span>}
           </button>
-          <div className="vindi-edu-student-page-title">
-            <span className="vindi-edu-student-quick-link-icon" data-tone={activeQuickLink?.tone || 'purple'}>
-              <ActivePageIcon aria-hidden="true" />
-            </span>
-            <div>
-              <h1>{activeQuickLink?.label || 'Student section'}</h1>
-              <p>{activeQuickLink?.description}</p>
+          {tab !== 'ai-assistance' && (
+            <div className="vindi-edu-student-page-title">
+              <span className="vindi-edu-student-quick-link-icon" data-tone={activeQuickLink?.tone || 'purple'}>
+                <ActivePageIcon aria-hidden="true" />
+              </span>
+              <div>
+                <h1>{activeQuickLink?.label || 'Student section'}</h1>
+                <p>{activeQuickLink?.description}</p>
+              </div>
             </div>
-          </div>
+          )}
         </section>
       )}
 
