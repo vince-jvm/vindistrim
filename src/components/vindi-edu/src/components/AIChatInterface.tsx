@@ -147,69 +147,71 @@ export default function AIChatInterface({
       <button
         type="button"
         onClick={onNewChat}
-        className="flex w-full items-center gap-3 rounded-lg border border-white/15 px-3 py-3 text-left text-sm transition hover:bg-white/10"
+        className="vindi-edu-ai-new-chat flex w-full items-center gap-3 rounded-lg border border-white/15 px-3 py-3 text-left text-sm transition hover:bg-white/10"
       >
         <MessageSquarePlus className="h-4 w-4" />
         <span className="flex-1 font-medium">New chat</span>
         <Plus className="h-4 w-4 text-slate-400" />
       </button>
 
-      <nav className="mt-4 space-y-1">
-        <button type="button" onClick={onOpenHistory} className="flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-left text-sm text-slate-300 transition hover:bg-white/10 hover:text-white">
-          <FileText className="h-4 w-4" />
-          Document history
-        </button>
-        <button type="button" onClick={onOpenClasses} className="flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-left text-sm text-slate-300 transition hover:bg-white/10 hover:text-white">
-          <BookOpen className="h-4 w-4" />
-          My classes
-        </button>
-      </nav>
+      <div className="vindi-edu-ai-sidebar-scroll">
+        <nav className="mt-4 space-y-1">
+          <button type="button" onClick={onOpenHistory} className="flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-left text-sm text-slate-300 transition hover:bg-white/10 hover:text-white">
+            <FileText className="h-4 w-4" />
+            Document history
+          </button>
+          <button type="button" onClick={onOpenClasses} className="flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-left text-sm text-slate-300 transition hover:bg-white/10 hover:text-white">
+            <BookOpen className="h-4 w-4" />
+            My classes
+          </button>
+        </nav>
 
-      <div className="mt-6 border-t border-white/10 pt-4">
-        <p className="px-3 text-[11px] font-semibold uppercase tracking-[0.16em] text-slate-500">Saved conversations</p>
-        <div className="mt-2 space-y-1">
-          {savedConversations.length ? savedConversations.map((conversation) => (
-            <div key={conversation.id} className={`group rounded-lg ${activeConversationId === conversation.id ? 'bg-white/10' : 'hover:bg-white/[0.06]'}`}>
-              {renamingChatId === conversation.id ? (
-                <form
-                  className="flex items-center gap-1 p-1.5"
-                  onSubmit={async (event) => {
-                    event.preventDefault();
-                    if (await onRenameConversation(conversation.id, renamingChatTitle)) setRenamingChatId(null);
-                  }}
-                >
-                  <input autoFocus value={renamingChatTitle} onChange={(event) => setRenamingChatTitle(event.target.value)} aria-label="Conversation name" className="min-w-0 flex-1 rounded bg-[#343541] px-2 py-1.5 text-xs text-white outline-none focus:ring-1 focus:ring-violet-400" />
-                  <button type="submit" aria-label="Save conversation name" className="rounded p-1.5 text-emerald-300 hover:bg-white/10">✓</button>
-                  <button type="button" aria-label="Cancel rename" onClick={() => setRenamingChatId(null)} className="rounded p-1.5 text-slate-400 hover:bg-white/10"><X className="h-3.5 w-3.5" /></button>
-                </form>
-              ) : (
-                <div className="flex items-center gap-1 px-2 py-1">
-                  <button type="button" onClick={() => onSelectConversation(conversation.id)} className="min-w-0 flex-1 truncate py-1.5 text-left text-xs text-slate-300 hover:text-white" title={conversation.title}>
-                    {conversation.title}
-                  </button>
-                  <button type="button" aria-label={`Rename ${conversation.title}`} onClick={() => { setRenamingChatId(conversation.id); setRenamingChatTitle(conversation.title); }} className="rounded p-1.5 text-slate-500 opacity-0 transition hover:bg-white/10 hover:text-white group-hover:opacity-100 focus:opacity-100">
-                    <Pencil className="h-3.5 w-3.5" />
-                  </button>
-                  <button type="button" aria-label={`Delete ${conversation.title}`} onClick={() => onDeleteConversation(conversation.id)} className="rounded p-1.5 text-slate-500 opacity-0 transition hover:bg-red-500/15 hover:text-red-300 group-hover:opacity-100 focus:opacity-100">
-                    <Trash2 className="h-3.5 w-3.5" />
-                  </button>
-                </div>
-              )}
-            </div>
-          )) : (
-            <p className="px-3 py-2 text-xs text-slate-500">Your conversations will appear here.</p>
-          )}
+        <div className="mt-6 border-t border-white/10 pt-4">
+          <p className="px-3 text-[11px] font-semibold uppercase tracking-[0.16em] text-slate-500">Saved conversations</p>
+          <div className="mt-2 space-y-1">
+            {savedConversations.length ? savedConversations.map((conversation) => (
+              <div key={conversation.id} className={`group rounded-lg ${activeConversationId === conversation.id ? 'bg-white/10' : 'hover:bg-white/[0.06]'}`}>
+                {renamingChatId === conversation.id ? (
+                  <form
+                    className="flex items-center gap-1 p-1.5"
+                    onSubmit={async (event) => {
+                      event.preventDefault();
+                      if (await onRenameConversation(conversation.id, renamingChatTitle)) setRenamingChatId(null);
+                    }}
+                  >
+                    <input autoFocus value={renamingChatTitle} onChange={(event) => setRenamingChatTitle(event.target.value)} aria-label="Conversation name" className="min-w-0 flex-1 rounded bg-[#343541] px-2 py-1.5 text-xs text-white outline-none focus:ring-1 focus:ring-violet-400" />
+                    <button type="submit" aria-label="Save conversation name" className="rounded p-1.5 text-emerald-300 hover:bg-white/10">✓</button>
+                    <button type="button" aria-label="Cancel rename" onClick={() => setRenamingChatId(null)} className="rounded p-1.5 text-slate-400 hover:bg-white/10"><X className="h-3.5 w-3.5" /></button>
+                  </form>
+                ) : (
+                  <div className="flex items-center gap-1 px-2 py-1">
+                    <button type="button" onClick={() => onSelectConversation(conversation.id)} className="min-w-0 flex-1 truncate py-1.5 text-left text-xs text-slate-300 hover:text-white" title={conversation.title}>
+                      {conversation.title}
+                    </button>
+                    <button type="button" aria-label={`Rename ${conversation.title}`} onClick={() => { setRenamingChatId(conversation.id); setRenamingChatTitle(conversation.title); }} className="rounded p-1.5 text-slate-500 opacity-0 transition hover:bg-white/10 hover:text-white group-hover:opacity-100 focus:opacity-100">
+                      <Pencil className="h-3.5 w-3.5" />
+                    </button>
+                    <button type="button" aria-label={`Delete ${conversation.title}`} onClick={() => onDeleteConversation(conversation.id)} className="rounded p-1.5 text-slate-500 opacity-0 transition hover:bg-red-500/15 hover:text-red-300 group-hover:opacity-100 focus:opacity-100">
+                      <Trash2 className="h-3.5 w-3.5" />
+                    </button>
+                  </div>
+                )}
+              </div>
+            )) : (
+              <p className="px-3 py-2 text-xs text-slate-500">Your conversations will appear here.</p>
+            )}
+          </div>
+        </div>
+
+        <div className="mt-7 border-t border-white/10 pt-4">
+          <p className="px-3 text-[11px] font-semibold uppercase tracking-[0.16em] text-slate-500">Your workspace</p>
+          <div className="mt-2 truncate rounded-lg bg-white/[0.06] px-3 py-2.5 text-sm text-slate-300">
+            {assignmentTitle || 'Start a new document'}
+          </div>
         </div>
       </div>
 
-      <div className="mt-7 border-t border-white/10 pt-4">
-        <p className="px-3 text-[11px] font-semibold uppercase tracking-[0.16em] text-slate-500">Your workspace</p>
-        <div className="mt-2 truncate rounded-lg bg-white/[0.06] px-3 py-2.5 text-sm text-slate-300">
-          {assignmentTitle || 'Start a new document'}
-        </div>
-      </div>
-
-      <div className="mt-auto rounded-xl border border-white/10 bg-white/[0.04] p-3">
+      <div className="vindi-edu-ai-sidebar-footer mt-auto rounded-xl border border-white/10 bg-white/[0.04] p-3">
         <div className="flex items-center gap-2 text-sm font-semibold">
           <span className="grid h-7 w-7 place-items-center rounded-lg bg-violet-500/20 text-violet-300"><Sparkles className="h-4 w-4" /></span>
           Vindi AI
