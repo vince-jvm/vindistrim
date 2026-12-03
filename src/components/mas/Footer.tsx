@@ -5,7 +5,7 @@ import { Radio, Globe, Twitter, Youtube, Instagram, Mail, MapPin, Heart, Video, 
 import { toast } from '@/components/ui/use-toast';
 
 const Footer: React.FC = () => {
-  const { setCurrentView } = useAppContext();
+  const { currentView, setCurrentView } = useAppContext();
   const { branding } = useBrandingSettings();
 
   const handleNewsletterSubmit = (e: React.FormEvent) => {
@@ -15,36 +15,37 @@ const Footer: React.FC = () => {
 
   return (
     <footer className="bg-gray-950 border-t border-gray-800/50">
-      {/* CTA Section */}
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 py-16">
-        <div className="relative rounded-3xl bg-gradient-to-r from-purple-500/10 via-indigo-500/10 to-amber-500/10 border border-purple-500/20 p-8 sm:p-12 overflow-hidden">
-          <div className="absolute top-0 right-0 w-64 h-64 bg-purple-500/10 rounded-full blur-[100px]" />
-          <div className="relative z-10 text-center max-w-2xl mx-auto">
-            <h2 className="text-3xl sm:text-4xl font-bold text-white mb-4">Ready to Go Live?</h2>
-            <p className="text-gray-400 mb-8">Launch your live channel with powerful streaming tools and grow your audience worldwide.</p>
-            <div className="flex flex-wrap justify-center gap-4">
-              <button
-                onClick={() => setCurrentView('dashboard')}
-                className="px-8 py-3 rounded-xl bg-gradient-to-r from-purple-500 to-indigo-600 text-white font-semibold hover:shadow-lg hover:shadow-purple-500/25 transition-all"
-              >
-                Start Broadcasting
-              </button>
-              <button
-                onClick={() => setCurrentView('channels')}
-                className="px-8 py-3 rounded-xl bg-white/5 border border-white/10 text-white font-semibold hover:bg-white/10 transition-all"
-              >
-                Browse TV Channels
-              </button>
-              <button
-                onClick={() => setCurrentView('tithes')}
-                className="px-8 py-3 rounded-xl bg-amber-500/10 border border-amber-500/20 text-amber-400 font-semibold hover:bg-amber-500/20 transition-all"
-              >
-                <span className="flex items-center gap-2"><Heart className="w-4 h-4" /> Business Payments</span>
-              </button>
+      {currentView !== 'home' && currentView !== 'subscription' && currentView !== 'vindi-edu' && (
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 py-16">
+          <div className="relative rounded-3xl bg-gradient-to-r from-purple-500/10 via-indigo-500/10 to-amber-500/10 border border-purple-500/20 p-8 sm:p-12 overflow-hidden">
+            <div className="absolute top-0 right-0 w-64 h-64 bg-purple-500/10 rounded-full blur-[100px]" />
+            <div className="relative z-10 text-center max-w-2xl mx-auto">
+              <h2 className="text-3xl sm:text-4xl font-bold text-white mb-4">Ready to Go Live?</h2>
+              <p className="text-gray-400 mb-8">Launch your live channel with powerful streaming tools and grow your audience worldwide.</p>
+              <div className="flex flex-wrap justify-center gap-4">
+                <button
+                  onClick={() => setCurrentView('dashboard')}
+                  className="px-8 py-3 rounded-xl bg-gradient-to-r from-purple-500 to-indigo-600 text-white font-semibold hover:shadow-lg hover:shadow-purple-500/25 transition-all"
+                >
+                  Start Broadcasting
+                </button>
+                <button
+                  onClick={() => setCurrentView('channels')}
+                  className="px-8 py-3 rounded-xl bg-white/5 border border-white/10 text-white font-semibold hover:bg-white/10 transition-all"
+                >
+                  Browse TV Channels
+                </button>
+                <button
+                  onClick={() => setCurrentView('tithes')}
+                  className="px-8 py-3 rounded-xl bg-amber-500/10 border border-amber-500/20 text-amber-400 font-semibold hover:bg-amber-500/20 transition-all"
+                >
+                  <span className="flex items-center gap-2"><Heart className="w-4 h-4" /> Business Payments</span>
+                </button>
+              </div>
             </div>
           </div>
         </div>
-      </div>
+      )}
 
       {/* Main Footer */}
       <div className="max-w-7xl mx-auto px-4 sm:px-6 pb-12">

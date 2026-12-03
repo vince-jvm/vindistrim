@@ -700,7 +700,7 @@ const StoreOffice: React.FC = () => {
                 <label className="block text-xs text-gray-400 mb-2">Store category</label>
                 <select value={storeForm.category} onChange={(e) => setStoreForm((s) => ({ ...s, category: e.target.value }))} className="w-full px-3 py-2 rounded-lg bg-gray-800 border border-gray-700 text-white">
                   <option value="">Choose a category</option>
-                  {STORE_CATEGORIES.map((category) => <option key={category.value} value={category.value}>{category.label}</option>)}
+                  {STORE_CATEGORIES.map((category) => <option key={category.value} value={category.value}>{category.icon} {category.label}</option>)}
                 </select>
               </div>
               <div>

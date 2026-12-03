@@ -121,7 +121,14 @@ export default function AppLayout({ embedded = false }: { embedded?: boolean }) 
     super: <SuperAdmin />,
     admin: <SchoolAdmin />,
     teacher: <Teacher />,
-    student: <Student />,
+    student: (
+      <Student
+        onUpgradeRole={() => {
+          setUpgradeError('');
+          setShowRoleUpgrade(true);
+        }}
+      />
+    ),
     parent: <Parent />,
   }[activeRole];
 
@@ -162,26 +169,31 @@ export default function AppLayout({ embedded = false }: { embedded?: boolean }) 
     return (
       <div className="min-h-screen bg-gray-950 text-white">
         <main className="min-h-screen px-3 pb-8 pt-20 sm:px-4 lg:px-8">
-          {profile.role === 'student' && (
-            <section className="mx-auto mb-6 flex max-w-7xl flex-col gap-3 rounded-2xl border border-purple-500/30 bg-gray-900 p-4 sm:flex-row sm:items-center sm:justify-between">
+          {isSocialWallRoute ? (
+            <>
+              <header className="vindi-edu-social-page-header">
+                <button type="button" onClick={() => navigate('/vindi-edu')} className="vindi-edu-student-back-button">
+                  <ArrowLeft aria-hidden="true" />
+                  <span>Back to Dashboard</span>
+                </button>
+                <div>
+                  <h1>School Social Wall</h1>
+                  <p>Connect with your school community.</p>
+                </div>
+              </header>
+              <SocialFeedPanel />
+            </>
+          ) : dash}
+          {profile.role === 'student' && teacherRequestSent && (
+            <section role="status" className="mx-auto mt-6 flex max-w-7xl flex-col gap-3 rounded-2xl border border-purple-200 bg-white p-4 shadow-sm sm:flex-row sm:items-center sm:justify-between">
               <div>
-                <h1 className="font-semibold text-white">{teacherRequestSent ? 'Teacher request sent' : 'Your Vindi-Edu portal is ready'}</h1>
-                <p className="mt-1 text-sm text-gray-400">
-                  {teacherRequestSent
-                    ? 'Your school administrator must approve your teacher request. You remain in the student portal until then.'
-                    : 'You’re signed in with your VindiStream account as a student. You can set up a teacher, school administrator, or parent portal.'}
+                <h2 className="font-semibold text-gray-900">Teacher request sent</h2>
+                <p className="mt-1 text-sm text-gray-500">
+                  Your school administrator must approve your teacher request. You remain in the student portal until then.
                 </p>
               </div>
-              <button
-                type="button"
-                onClick={() => { setUpgradeError(''); setShowRoleUpgrade(true); }}
-                className="shrink-0 rounded-lg bg-purple-600 px-4 py-2.5 text-sm font-semibold text-white hover:bg-purple-500"
-              >
-                Explore other roles
-              </button>
             </section>
           )}
-          {isSocialWallRoute ? <SocialFeedPanel /> : dash}
         </main>
         <ProfileModal open={showProfileModal} onOpenChange={setShowProfileModal} />
         {showRoleUpgrade && profile.role === 'student' && (

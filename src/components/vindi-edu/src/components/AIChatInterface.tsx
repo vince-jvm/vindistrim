@@ -108,7 +108,11 @@ export default function AIChatInterface({
   posterSavingIndex,
   assignmentTitle,
 }: AIChatInterfaceProps) {
-  const [sidebarOpen, setSidebarOpen] = useState(false);
+  const [sidebarOpen, setSidebarOpen] = useState(() =>
+    typeof window !== 'undefined' &&
+    typeof window.matchMedia === 'function' &&
+    window.matchMedia('(min-width: 1024px)').matches
+  );
   const [renamingChatId, setRenamingChatId] = useState<string | null>(null);
   const [renamingChatTitle, setRenamingChatTitle] = useState('');
   const [editingPosterIndex, setEditingPosterIndex] = useState<number | null>(null);
@@ -131,7 +135,7 @@ export default function AIChatInterface({
   };
 
   const sidebar = (
-    <aside className="flex h-full w-[260px] shrink-0 flex-col bg-[#202123] p-3 text-slate-100">
+    <aside className="vindi-edu-ai-sidebar flex w-full shrink-0 flex-col bg-[#202123] p-3 text-slate-100 lg:w-[260px]">
       <button
         type="button"
         onClick={onNewChat}
@@ -153,7 +157,7 @@ export default function AIChatInterface({
         </button>
       </nav>
 
-      <div className="mt-6 min-h-0 flex-1 overflow-y-auto border-t border-white/10 pt-4">
+      <div className="mt-6 border-t border-white/10 pt-4">
         <p className="px-3 text-[11px] font-semibold uppercase tracking-[0.16em] text-slate-500">Saved conversations</p>
         <div className="mt-2 space-y-1">
           {savedConversations.length ? savedConversations.map((conversation) => (
@@ -208,19 +212,19 @@ export default function AIChatInterface({
   );
 
   return (
-    <section className="relative flex h-[calc(100dvh-220px)] min-h-[600px] w-full overflow-hidden rounded-2xl border border-slate-700 bg-[#343541] text-slate-100 shadow-xl">
-      <div className="hidden lg:block">{sidebar}</div>
-      {sidebarOpen && (
-        <div className="absolute inset-0 z-30 lg:hidden">
-          <button type="button" aria-label="Close navigation" onClick={() => setSidebarOpen(false)} className="absolute inset-0 bg-black/60" />
-          <div className="relative h-full w-[min(300px,85vw)] shadow-2xl">{sidebar}</div>
-        </div>
-      )}
+    <section className="vindi-edu-ai-chat relative flex w-full flex-col items-start rounded-2xl border border-slate-700 bg-[#343541] text-slate-100 shadow-xl lg:flex-row">
+      {sidebarOpen && sidebar}
 
-      <div className="flex min-w-0 flex-1 flex-col">
-        <header className="flex h-14 shrink-0 items-center justify-between border-b border-white/10 px-4 sm:px-6">
+      <div className="flex w-full min-w-0 flex-1 flex-col">
+        <header className="vindi-edu-ai-chat-header flex h-14 shrink-0 items-center justify-between border-b border-white/10 px-4 sm:px-6">
           <div className="flex min-w-0 items-center gap-3">
-            <button type="button" onClick={() => setSidebarOpen(true)} className="rounded-lg p-2 text-slate-300 hover:bg-white/10 lg:hidden" aria-label="Open navigation">
+            <button
+              type="button"
+              onClick={() => setSidebarOpen((open) => !open)}
+              className="rounded-lg p-2 text-slate-300 hover:bg-white/10"
+              aria-label={sidebarOpen ? 'Collapse navigation' : 'Expand navigation'}
+              aria-expanded={sidebarOpen}
+            >
               <Menu className="h-5 w-5" />
             </button>
             <div className="min-w-0">
@@ -230,9 +234,9 @@ export default function AIChatInterface({
         </header>
 
         <div className="flex min-h-0 flex-1 flex-col">
-          <div className="flex-1 overflow-y-auto">
+          <div className="vindi-edu-ai-chat-scroll">
             {messages.length === 0 ? (
-              <div className="mx-auto flex min-h-full max-w-3xl flex-col justify-center px-5 py-12 sm:px-8">
+              <div className="vindi-edu-ai-empty-state mx-auto flex max-w-3xl flex-col justify-center px-5 py-12 sm:px-8">
                 <div className="mx-auto mb-4 grid h-12 w-12 place-items-center rounded-2xl border border-violet-300/20 bg-violet-400/10 text-violet-200">
                   <Sparkles className="h-6 w-6" />
                 </div>
@@ -240,7 +244,7 @@ export default function AIChatInterface({
                 <p className="mx-auto mt-3 max-w-xl text-center text-sm leading-6 text-slate-400">Enter any topic or module to develop research, assignments, worked solutions, reports, and visual content.</p>
                 <div className="mt-8 grid gap-3 sm:grid-cols-2">
                   {starters.map(({ label, prompt, mode: starterMode, icon: Icon }) => (
-                    <button key={label} type="button" onClick={() => selectStarter({ label, prompt, mode: starterMode, icon: Icon })} className="group flex items-center gap-3 rounded-xl border border-white/10 bg-white/[0.035] p-4 text-left transition hover:border-violet-300/30 hover:bg-white/[0.07]">
+                    <button key={label} type="button" onClick={() => selectStarter({ label, prompt, mode: starterMode, icon: Icon })} className="vindi-edu-ai-starter group flex items-center gap-3 rounded-xl border border-white/10 bg-white/[0.035] p-4 text-left transition hover:border-violet-300/30 hover:bg-white/[0.07]">
                       <span className="grid h-9 w-9 shrink-0 place-items-center rounded-lg bg-violet-500/10 text-violet-200"><Icon className="h-4 w-4" /></span>
                       <span className="min-w-0">
                         <span className="block text-sm font-medium text-slate-100">{label}</span>
@@ -253,7 +257,7 @@ export default function AIChatInterface({
             ) : (
               <div className="mx-auto max-w-4xl py-5">
                 {messages.map((message, index) => (
-                  <article key={`${message.role}-${index}`} className={`px-5 py-6 sm:px-8 ${message.role === 'assistant' ? 'bg-[#444654]' : ''}`}>
+                  <article key={`${message.role}-${index}`} className={`vindi-edu-ai-message px-5 py-6 sm:px-8 ${message.role === 'assistant' ? 'is-assistant bg-[#444654]' : 'is-user'}`}>
                     <div className="mx-auto flex max-w-3xl gap-4">
                       <div className={`grid h-8 w-8 shrink-0 place-items-center rounded-full ${message.role === 'assistant' ? 'bg-violet-500 text-white' : 'bg-slate-600 text-slate-100'}`}>
                         {message.role === 'assistant' ? <Sparkles className="h-4 w-4" /> : <span className="text-xs font-semibold">YOU</span>}
@@ -429,7 +433,7 @@ export default function AIChatInterface({
                   </article>
                 ))}
                 {loading && (
-                  <div className="bg-[#444654] px-5 py-6 sm:px-8">
+                  <div className="vindi-edu-ai-message is-assistant bg-[#444654] px-5 py-6 sm:px-8">
                     <div className="mx-auto flex max-w-3xl items-center gap-3 text-sm text-slate-300">
                       <span className="grid h-8 w-8 place-items-center rounded-full bg-violet-500 text-white"><Sparkles className="h-4 w-4 animate-pulse" /></span>
                       {mode === 'poster' ? 'Creating your visual…' : 'Thinking…'}
@@ -441,7 +445,7 @@ export default function AIChatInterface({
             )}
           </div>
 
-          <div className="shrink-0 px-4 pb-4 pt-3 sm:px-8">
+          <div className="vindi-edu-ai-composer-area shrink-0 px-4 pb-4 pt-3 sm:px-8">
             <div className="mx-auto max-w-3xl">
               {!!attachments.length && (
                 <div className="mb-2 flex flex-wrap gap-2">
@@ -459,7 +463,7 @@ export default function AIChatInterface({
                 </div>
               )}
 
-              <form onSubmit={submit} className="rounded-2xl border border-white/15 bg-[#40414f] shadow-lg transition focus-within:border-white/25">
+              <form onSubmit={submit} className="vindi-edu-ai-composer rounded-2xl border border-white/15 bg-[#40414f] shadow-lg transition focus-within:border-white/25">
                 <textarea
                   value={input}
                   onChange={(event) => onInputChange(event.target.value)}

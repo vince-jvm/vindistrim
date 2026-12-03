@@ -1,4 +1,5 @@
 import React from 'react';
+import './VindiEducationTheme.css';
 
 // Load the education feature inside VindiStream's shared providers and router.
 const VindiEduApp = React.lazy(() => {
@@ -9,18 +10,20 @@ const VindiEduApp = React.lazy(() => {
 
 const VindiEducationWrapper: React.FC = () => {
   return (
-    <React.Suspense 
-      fallback={
-        <div className="flex items-center justify-center h-screen w-full bg-gray-950">
-          <div className="text-center">
-            <div className="animate-spin rounded-full h-12 w-12 border-b-2 border-blue-500 mx-auto mb-4"></div>
-            <p className="text-white">Initializing VindiEducation...</p>
+    <div className="vindi-edu-theme">
+      <React.Suspense
+        fallback={
+          <div className="flex min-h-screen w-full items-center justify-center bg-gray-950">
+            <div className="text-center">
+              <div className="mx-auto mb-4 h-12 w-12 animate-spin rounded-full border-b-2 border-blue-500"></div>
+              <p className="text-white">Initializing VindiEducation...</p>
+            </div>
           </div>
-        </div>
-      }
-    >
-      <VindiEduApp />
-    </React.Suspense>
+        }
+      >
+        <VindiEduApp />
+      </React.Suspense>
+    </div>
   );
 };
 

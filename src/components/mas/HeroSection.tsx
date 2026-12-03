@@ -1,19 +1,11 @@
-import React, { useState, useEffect } from 'react';
+import React from 'react';
 import { useAppContext } from '@/contexts/AppContext';
-import { useAuth } from '@/contexts/AuthContext';
 import { useBrandingSettings } from '@/lib/branding';
 import {
-  Play, Radio, Zap, Eye, ArrowRight, Tv, Camera,
-  Globe, ChevronRight, Users, Heart, Video, BookOpen, Monitor,
-  GraduationCap, Store, CreditCard
+  Play, Radio, ArrowRight, Camera, Globe,
+  Heart, Video, BookOpen, Monitor, GraduationCap,
+  CreditCard, ShoppingBag, MessageCircle, ShieldCheck, Zap, Users
 } from 'lucide-react';
-
-const stats = [
-  { label: 'Live Services', value: '247', icon: <Radio className="w-5 h-5" /> },
-  { label: 'Active Viewers', value: '15.6K', icon: <Eye className="w-5 h-5" /> },
-  { label: 'Services Hosted', value: '8,940', icon: <Video className="w-5 h-5" /> },
-  { label: 'Revenue Processed', value: '$124K', icon: <Heart className="w-5 h-5" /> },
-];
 
 const features = [
   { icon: <Camera className="w-6 h-6" />, title: 'Multi-Camera Streaming', desc: 'Stream from phone, webcam, or professional cameras for your business events' },
@@ -28,250 +20,225 @@ const features = [
 
 const showcaseItems = [
   {
-    title: 'Online Classes',
-    description: 'Create engaging virtual classrooms for students, teachers, and training sessions with VindiEdu.',
-    image: 'https://images.unsplash.com/photo-1522202176988-66273c2fd55f?auto=format&fit=crop&w=900&q=80',
-    accent: 'from-blue-500/20 to-cyan-500/10',
-  },
-  {
-    title: 'Online Store',
-    description: 'Sell products, memberships, or digital services while keeping your audience connected in one place.',
-    image: 'https://images.unsplash.com/photo-1516321318423-f06f85e504b3?auto=format&fit=crop&w=900&q=80',
-    accent: 'from-emerald-500/20 to-teal-500/10',
+    title: 'Marketplace',
+    view: 'estore' as const,
+    icon: <ShoppingBag className="h-5 w-5" />,
+    image: 'https://images.unsplash.com/photo-1483985988355-763728e1935b?auto=format&fit=crop&w=1200&q=85',
   },
   {
     title: 'Live Streaming',
-    description: 'Broadcast services, launches, classes, and events to a global audience with high-quality streaming.',
-    image: 'https://images.unsplash.com/photo-1492691527719-9d1e07e534b4?auto=format&fit=crop&w=900&q=80',
-    accent: 'from-purple-500/20 to-fuchsia-500/10',
+    view: 'tv-channels' as const,
+    icon: <Radio className="h-5 w-5" />,
+    image: 'https://images.unsplash.com/photo-1492684223066-81342ee5ff30?auto=format&fit=crop&w=1200&q=85',
+  },
+  {
+    title: 'Live Chat',
+    view: 'interactive-service' as const,
+    icon: <MessageCircle className="h-5 w-5" />,
+    image: 'https://images.unsplash.com/photo-1521737711867-e3b97375f902?auto=format&fit=crop&w=1200&q=85',
   },
 ];
 
-const liveServices = [
-  { title: 'Quarterly Business Town Hall', type: 'Town Hall', viewers: '2.4K', status: 'live' },
-  { title: 'New Product Launch', type: 'Product Launch', viewers: '1.8K', status: 'live' },
-  { title: 'Customer Success Webinar', type: 'Webinar', viewers: '890', status: 'live' },
-  { title: 'Weekly Leadership Sync', type: 'Team Meeting', viewers: '—', status: 'upcoming' },
+const educationPreviewImage = 'https://images.unsplash.com/photo-1509062522246-3755977927d7?auto=format&fit=crop&w=900&q=85';
+
+const landingBenefits = [
+  { icon: <ShoppingBag className="h-5 w-5" />, mobileIcon: <ShoppingBag className="h-12 w-12" />, mobileIconStyle: 'text-violet-700', mobileIconBackground: 'bg-transparent', label: 'Shop Amazing Products', title: 'Online Marketplace', color: 'bg-cyan-100 text-cyan-700', view: 'estore' as const },
+  { icon: <MessageCircle className="h-5 w-5" />, mobileIcon: <MessageCircle className="h-12 w-12" />, mobileIconStyle: 'text-blue-600', mobileIconBackground: 'bg-transparent', label: 'Chat Live with People', title: 'Live Chat', color: 'bg-teal-100 text-teal-700', view: 'interactive-service' as const },
+  { icon: <Play className="h-5 w-5" />, mobileIcon: <Play className="h-8 w-8 fill-current" />, mobileIconStyle: 'text-white', mobileIconBackground: 'bg-red-500 shadow-lg shadow-red-200', label: 'Stream Your Favourite Content', title: 'Streaming', color: 'bg-violet-100 text-violet-700', view: 'live-streams' as const },
+  { icon: <GraduationCap className="h-5 w-5" />, mobileIcon: <GraduationCap className="h-12 w-12" />, mobileIconStyle: 'text-blue-950', mobileIconBackground: 'bg-transparent', label: 'Learn New Skills Online', title: 'Online Education', color: 'bg-indigo-100 text-indigo-700', view: 'vindi-edu' as const },
 ];
 
 const HeroSection: React.FC = () => {
-  const { setCurrentView, setShowGoLiveModal, setShowAuthModal } = useAppContext();
-  const { isAuthenticated } = useAuth();
+  const { setCurrentView } = useAppContext();
   const { branding } = useBrandingSettings();
-  const [activeService, setActiveService] = useState(0);
-  const [viewerTick, setViewerTick] = useState(15632);
-
-  useEffect(() => {
-    const interval = setInterval(() => {
-      setViewerTick(prev => prev + Math.floor(Math.random() * 10) - 3);
-    }, 2000);
-    return () => clearInterval(interval);
-  }, []);
-
-  const handleGoLive = () => {
-    if (!isAuthenticated) {
-      setShowAuthModal(true);
-      return;
-    }
-    setShowGoLiveModal(true);
-  };
-
-  const handleWatchLive = () => {
-    setCurrentView('channels');
-  };
 
   return (
-    <div className="relative min-h-screen bg-gray-950 overflow-hidden">
-      {/* Background Effects */}
-      <div className="absolute inset-0">
-        <div className="absolute top-0 left-1/4 w-[600px] h-[600px] bg-purple-500/10 rounded-full blur-[150px]" />
-        <div className="absolute bottom-0 right-1/4 w-[500px] h-[500px] bg-indigo-600/10 rounded-full blur-[150px]" />
-        <div className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[800px] h-[800px] bg-amber-500/5 rounded-full blur-[200px]" />
-        <div className="absolute inset-0 bg-[linear-gradient(rgba(168,85,247,0.03)_1px,transparent_1px),linear-gradient(90deg,rgba(168,85,247,0.03)_1px,transparent_1px)] bg-[size:60px_60px]" />
-      </div>
+    <div className="relative min-h-screen overflow-hidden bg-[#f7f8ff] lg:bg-gray-950">
+      <section className="relative isolate flex min-h-[calc(100svh-4rem)] flex-col overflow-hidden bg-[#f7f8ff] text-[#10194c] lg:hidden">
+        <div aria-hidden="true" className="pointer-events-none absolute -left-28 -top-48 h-64 w-64 rounded-full bg-blue-700" />
+        <div aria-hidden="true" className="pointer-events-none absolute -right-36 top-28 h-[30rem] w-[30rem] rounded-full bg-indigo-100/70 blur-3xl" />
 
-      {/* Hero Content */}
-      <div className="relative z-10 max-w-7xl mx-auto px-4 sm:px-6 pt-28 pb-16">
-        <div className="grid lg:grid-cols-2 gap-12 items-center">
-          {/* Left Column */}
-          <div className="space-y-8">
-            <div className="inline-flex items-center gap-2 px-4 py-2 rounded-full bg-purple-500/10 border border-purple-500/20">
-              <span className="w-2 h-2 bg-purple-400 rounded-full animate-pulse" />
-              <span className="text-sm text-purple-400 font-medium">{branding.tagline}</span>
-            </div>
+        <div className="relative z-10 mx-auto flex w-full max-w-md flex-1 flex-col items-center px-5 pb-36 pt-20 text-center">
+          <h1 className="text-[2.55rem] font-black leading-[0.94] tracking-[-0.045em] text-[#0b174b]">
+            Your Complete
+            <span className="mt-1 block bg-gradient-to-r from-violet-700 to-purple-700 bg-clip-text text-transparent">Digital World</span>
+          </h1>
+          <p className="mt-4 max-w-sm text-[1.05rem] font-medium leading-snug text-slate-600">
+            An all-in-one platform for shopping, communication, entertainment and education.
+          </p>
+          <span aria-hidden="true" className="my-4 h-1.5 w-20 rounded-full bg-violet-700" />
 
-            <h1 className="text-5xl sm:text-6xl lg:text-7xl font-bold leading-[1.05]">
-              <span className="text-white">Global</span>
-              <br />
-              <span className="bg-gradient-to-r from-cyan-300 via-emerald-300 to-amber-300 bg-clip-text text-transparent">Marketplace.</span>
-              <br />
-              <span className="text-white">One platform.</span>
-            </h1>
-
-            <p className="text-lg text-gray-400 max-w-lg leading-relaxed">
-              {branding.appName} brings live streaming, live chat rooms, school management, online stores, and an AI-powered marketing studio together for businesses and organizations to manage and run configurable autonomous marketing.
-            </p>
-
-            <div className="flex flex-wrap gap-4">
+          <div className="grid w-full grid-cols-2 gap-3.5">
+            {landingBenefits.map(benefit => (
               <button
-                onClick={handleGoLive}
-                className="group flex items-center gap-3 px-8 py-4 rounded-xl bg-gradient-to-r from-purple-500 to-indigo-600 text-white font-semibold text-lg hover:shadow-2xl hover:shadow-purple-500/25 transition-all duration-300 hover:-translate-y-0.5"
+                key={benefit.title}
+                type="button"
+                onClick={() => setCurrentView(benefit.view)}
+                className="flex min-h-[120px] flex-col items-center justify-center rounded-[1.6rem] border border-indigo-100/90 bg-white/85 px-2 py-3 shadow-[0_12px_24px_rgba(47,77,184,0.14)] transition hover:-translate-y-0.5 hover:shadow-[0_16px_30px_rgba(47,77,184,0.2)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-violet-600 focus-visible:ring-offset-2"
               >
-                <Radio className="w-5 h-5" />
-                Go Live Now
-                <ArrowRight className="w-5 h-5 group-hover:translate-x-1 transition-transform" />
+                <span className={`mb-1 flex h-14 w-14 items-center justify-center rounded-full ${benefit.mobileIconBackground} ${benefit.mobileIconStyle}`}>
+                  {benefit.mobileIcon}
+                </span>
+                <span className="max-w-[9rem] text-[0.98rem] font-extrabold leading-tight text-[#10194c]">{benefit.title}</span>
               </button>
-              <button
-                onClick={handleWatchLive}
-                className="flex items-center gap-3 px-8 py-4 rounded-xl bg-white/5 border border-white/10 text-white font-semibold text-lg hover:bg-white/10 hover:border-white/20 transition-all duration-300"
-              >
-                <Play className="w-5 h-5" />
-                Watch Services
-              </button>
-            </div>
-
-            {/* Stats */}
-            <div className="grid grid-cols-2 sm:grid-cols-4 gap-4 pt-4">
-              {stats.map((stat, i) => (
-                <div key={i} className="text-center p-3 rounded-xl bg-white/[0.03] border border-white/[0.06]">
-                  <div className="flex justify-center mb-2 text-purple-400">{stat.icon}</div>
-                  <div className="text-xl font-bold text-white">{stat.value}</div>
-                  <div className="text-xs text-gray-500">{stat.label}</div>
-                </div>
-              ))}
-            </div>
+            ))}
           </div>
 
-          {/* Right Column - Live Services Preview */}
-          <div className="relative">
-            <div className="relative rounded-2xl bg-gray-900/80 border border-gray-800/50 backdrop-blur-xl overflow-hidden shadow-2xl">
-              {/* Header */}
-              <div className="flex items-center justify-between px-5 py-4 border-b border-gray-800/50">
-                <div className="flex items-center gap-2">
-                  <span className="w-2 h-2 bg-red-500 rounded-full animate-pulse" />
-                  <span className="text-sm font-semibold text-white">Live Services</span>
-                </div>
-                <button
-                  onClick={handleWatchLive}
-                  className="text-xs text-purple-400 hover:text-purple-300 transition-colors flex items-center gap-1"
-                >
-                  View All <ChevronRight className="w-3 h-3" />
-                </button>
-              </div>
+          <button
+            type="button"
+            onClick={() => setCurrentView('estore')}
+            className="group mt-5 inline-flex w-full max-w-[320px] items-center justify-center gap-3 rounded-full bg-gradient-to-r from-violet-700 via-purple-700 to-blue-800 px-6 py-3.5 text-xl font-extrabold text-white shadow-[0_12px_24px_rgba(72,34,205,0.3)] transition hover:-translate-y-0.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-violet-700 focus-visible:ring-offset-2"
+          >
+            Get Started
+            <ArrowRight className="h-6 w-6 transition-transform group-hover:translate-x-1" />
+          </button>
+        </div>
 
-              {/* Service Display */}
-              <div className="relative aspect-video bg-gradient-to-br from-purple-900/40 via-gray-900 to-indigo-900/40 flex items-center justify-center cursor-pointer" onClick={handleWatchLive}>
-                <div className="text-center space-y-4">
-                  <div className="w-20 h-20 rounded-full bg-gradient-to-br from-purple-500 to-indigo-600 flex items-center justify-center mx-auto">
-                    <BookOpen className="w-8 h-8 text-white" />
-                  </div>
-                  <div>
-                    <div className="text-xl font-bold text-white">{liveServices[activeService].title}</div>
-                    <div className="text-sm text-gray-400 mt-1">{liveServices[activeService].type}</div>
-                  </div>
-                  {liveServices[activeService].status === 'live' && (
-                    <div className="flex items-center justify-center gap-3">
-                      <span className="flex items-center gap-1 text-sm text-red-400">
-                        <span className="w-1.5 h-1.5 bg-red-500 rounded-full animate-pulse" />
-                        LIVE
-                      </span>
-                      <span className="text-sm text-gray-400">{liveServices[activeService].viewers} watching</span>
-                    </div>
-                  )}
-                </div>
+        <div className="absolute inset-x-0 bottom-0 z-10 h-32 text-center text-white">
+          <svg className="absolute inset-0 h-full w-full" viewBox="0 0 390 150" preserveAspectRatio="none" aria-hidden="true">
+            <path d="M0 52 C65 20 105 27 160 55 C245 98 317 80 390 22 V150 H0 Z" fill="#4d1bd1" />
+            <path d="M0 69 C72 37 114 50 177 79 C257 116 326 86 390 44 V150 H0 Z" fill="#071b78" />
+          </svg>
+          <div className="absolute inset-x-0 bottom-4 px-3">
+            <p className="text-sm font-semibold tracking-wide sm:text-base">Shop Smarter. Learn More. Connect Better.</p>
+            <p className="mt-2 text-xs text-white/85">Powered by <span className="font-bold text-white">{branding.appName}</span></p>
+          </div>
+        </div>
+      </section>
 
-                {/* Overlays */}
-                <div className="absolute top-3 right-3 flex flex-col gap-2">
-                  <div className="flex items-center gap-2 px-3 py-1.5 rounded-lg bg-purple-500/20 border border-purple-500/30 backdrop-blur-sm">
-                    <BookOpen className="w-3.5 h-3.5 text-purple-400" />
-                    <span className="text-xs font-medium text-purple-400">Scripture</span>
-                  </div>
-                  <div className="flex items-center gap-2 px-3 py-1.5 rounded-lg bg-amber-500/20 border border-amber-500/30 backdrop-blur-sm">
-                    <Eye className="w-3.5 h-3.5 text-amber-400" />
-                    <span className="text-xs font-medium text-amber-400">{liveServices[activeService].viewers}</span>
-                  </div>
-                </div>
+      <section className="relative isolate overflow-hidden bg-[#f7f8ff] text-[#11184b] hidden lg:block">
+        <div className="pointer-events-none absolute -right-40 -top-48 h-[600px] w-[600px] rounded-full bg-indigo-200/50 blur-[120px]" />
+        <div className="pointer-events-none absolute -bottom-56 left-1/4 h-[500px] w-[500px] rounded-full bg-amber-100/70 blur-[120px]" />
 
-                <div className="absolute bottom-3 left-3 flex items-center gap-2 px-3 py-1.5 rounded-lg bg-black/50 backdrop-blur-sm">
-                  <Camera className="w-3.5 h-3.5 text-gray-400" />
-                  <span className="text-xs text-gray-400">Multi-Camera</span>
-                </div>
+        <div className="relative z-10 mx-auto grid max-w-[1600px] gap-8 px-4 pb-8 pt-8 sm:px-8 sm:pb-10 lg:grid-cols-[minmax(320px,0.78fr)_minmax(0,1.3fr)] lg:items-center lg:gap-6 lg:px-10 lg:py-10">
+          <div className="flex flex-col items-start">
+            <h1 className="max-w-xl text-[2.65rem] font-black leading-[0.98] tracking-[-0.045em] text-[#11184b] sm:text-5xl lg:text-[3.55rem] xl:text-6xl">
+              Your Complete
+              <span className="mt-1 block bg-gradient-to-r from-indigo-800 via-violet-700 to-purple-600 bg-clip-text text-transparent">Digital World</span>
+            </h1>
+            <p className="mt-5 max-w-lg text-base font-semibold leading-relaxed text-slate-700 sm:text-lg">
+              An online marketplace, live chat, streaming and online education — all in one platform.
+            </p>
 
-                <div className="absolute inset-0 flex items-center justify-center bg-black/0 hover:bg-black/20 transition-all">
-                  <div className="w-14 h-14 rounded-full bg-white/10 backdrop-blur-sm flex items-center justify-center opacity-0 hover:opacity-100 transition-all border border-white/20">
-                    <Play className="w-6 h-6 text-white ml-0.5" />
-                  </div>
-                </div>
-              </div>
-
-              {/* Service List */}
-              <div className="divide-y divide-gray-800/50">
-                {liveServices.map((service, i) => (
+            <ul className="mt-5 space-y-2.5">
+              {landingBenefits.map(benefit => (
+                <li key={benefit.label}>
                   <button
-                    key={i}
-                    onClick={() => setActiveService(i)}
-                    className={`w-full flex items-center justify-between px-5 py-3 transition-all ${
-                      activeService === i ? 'bg-purple-500/5' : 'hover:bg-white/[0.02]'
-                    }`}
+                    type="button"
+                    onClick={() => setCurrentView(benefit.view)}
+                    className="flex items-center gap-3 rounded-lg text-left text-sm font-semibold text-slate-800 transition hover:text-indigo-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-600 focus-visible:ring-offset-2 sm:text-base"
                   >
-                    <div className="flex items-center gap-3">
-                      {service.status === 'live' ? (
-                        <span className="w-2 h-2 bg-red-500 rounded-full animate-pulse" />
-                      ) : (
-                        <span className="w-2 h-2 bg-gray-600 rounded-full" />
-                      )}
-                      <div className="text-left">
-                        <div className="text-sm font-medium text-white">{service.title}</div>
-                        <div className="text-xs text-gray-500">{service.type}</div>
-                      </div>
-                    </div>
-                    <div className="flex items-center gap-4">
-                      {service.status === 'live' && (
-                        <span className="text-xs text-gray-500">{service.viewers}</span>
-                      )}
-                      <ChevronRight className={`w-4 h-4 transition-colors ${activeService === i ? 'text-purple-400' : 'text-gray-600'}`} />
-                    </div>
+                    <span className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-full ${benefit.color}`}>{benefit.icon}</span>
+                    {benefit.label}
                   </button>
+                </li>
+              ))}
+            </ul>
+
+            <button
+              type="button"
+              onClick={() => setCurrentView('estore')}
+              className="group mt-6 inline-flex items-center gap-3 rounded-full bg-gradient-to-r from-indigo-700 to-violet-600 px-7 py-3.5 text-base font-bold text-white shadow-lg shadow-indigo-300/50 transition hover:-translate-y-0.5 hover:shadow-xl"
+            >
+              Start Exploring
+              <ArrowRight className="h-5 w-5 transition-transform group-hover:translate-x-1" />
+            </button>
+            <p className="mt-3 text-xs font-medium text-slate-600">Shop smarter. Learn more. Connect better.</p>
+          </div>
+
+          <div className="relative mx-auto h-[450px] w-full max-w-[850px] sm:h-[540px] lg:h-[610px]">
+            <div className="absolute inset-x-0 top-0 grid h-[62%] grid-cols-3 gap-2.5 sm:gap-3">
+              {showcaseItems.map((item, index) => (
+                <button key={item.title} type="button" onClick={() => setCurrentView(item.view)} aria-label={`Explore ${item.title}`}
+                  className={`group relative overflow-hidden rounded-2xl bg-slate-200 text-left shadow-lg transition hover:-translate-y-1 sm:rounded-3xl ${index === 1 ? 'translate-y-3' : ''}`}>
+                  <img src={item.image} alt={`${item.title} on VindiStream`} className="h-full w-full object-cover" />
+                  <div className="absolute inset-0 bg-gradient-to-t from-slate-950/70 via-transparent to-slate-950/10" />
+                  <div className="absolute bottom-2 left-2 flex items-center gap-1 rounded-full border border-white/30 bg-slate-950/35 px-2 py-1 text-[9px] font-bold text-white backdrop-blur-sm sm:bottom-3 sm:left-3 sm:gap-1.5 sm:px-2.5 sm:text-[11px]">
+                    {item.icon}{item.title}
+                  </div>
+                </button>
+              ))}
+            </div>
+
+            <div className="absolute right-2 top-2 z-10 inline-flex items-center gap-1.5 rounded-full bg-rose-600 px-3 py-1.5 text-xs font-extrabold text-white shadow-lg sm:right-4 sm:top-4 sm:px-4 sm:py-2">
+              <span className="h-2 w-2 animate-pulse rounded-full bg-white" /> LIVE
+            </div>
+
+            <button type="button" onClick={() => setCurrentView('estore')} aria-label="Open VindiStream marketplace"
+              className="absolute bottom-7 left-[12%] right-[12%] z-20 overflow-hidden rounded-xl border-[5px] border-slate-900 bg-white text-left shadow-2xl shadow-slate-950/30 transition hover:-translate-y-1 sm:bottom-8 sm:rounded-2xl sm:border-[7px]">
+              <div className="flex h-7 items-center gap-2 border-b border-slate-200 px-2.5 sm:h-9 sm:px-4">
+                <span className="flex h-4 w-4 items-center justify-center rounded bg-indigo-700 text-[8px] font-black text-white sm:h-5 sm:w-5 sm:text-[10px]">V</span>
+                <span className="text-[8px] font-bold text-indigo-950 sm:text-[10px]">{branding.appName}</span>
+                <span className="ml-auto hidden h-4 w-[40%] items-center rounded-full bg-slate-100 px-2 text-[7px] text-slate-500 sm:flex">Search products, streams or courses...</span>
+              </div>
+              <div className="grid grid-cols-[1fr_auto] items-center gap-2 bg-gradient-to-r from-indigo-800 via-violet-700 to-purple-600 px-3 py-2.5 text-white sm:px-5 sm:py-4">
+                <div>
+                  <p className="text-[7px] font-bold uppercase tracking-[0.18em] text-violet-200 sm:text-[9px]">Marketplace</p>
+                  <p className="mt-0.5 text-sm font-black sm:text-xl">Great Finds</p>
+                  <p className="text-[8px] font-medium text-violet-100 sm:text-[10px]">Shop products from our community</p>
+                </div>
+                <div className="flex gap-1.5 text-xl sm:gap-3 sm:text-3xl" aria-hidden="true">
+                  <span>🎧</span><span>👟</span><span>📱</span>
+                </div>
+              </div>
+              <div className="grid grid-cols-3 gap-1.5 bg-white p-2 sm:gap-3 sm:p-3">
+                {['New arrivals', 'Everyday essentials', 'Digital picks'].map((label, index) => (
+                  <div key={label} className="rounded-lg border border-slate-100 bg-slate-50 p-1.5 sm:p-2">
+                    <span className={`mb-1 block h-8 rounded-md sm:h-12 ${index === 0 ? 'bg-amber-100' : index === 1 ? 'bg-indigo-100' : 'bg-cyan-100'}`} />
+                    <span className="block truncate text-[7px] font-semibold text-slate-700 sm:text-[9px]">{label}</span>
+                  </div>
                 ))}
               </div>
+            </button>
+            <div className="absolute bottom-3 left-[21%] right-[21%] z-10 h-3 rounded-b-full bg-gradient-to-b from-slate-300 to-slate-500 shadow-lg sm:bottom-4 sm:h-4" />
+
+            <div className="absolute bottom-2 left-0 z-30 w-[39%] rounded-2xl border border-slate-200 bg-white p-2.5 shadow-2xl shadow-slate-950/25 sm:bottom-5 sm:w-[34%] sm:rounded-3xl sm:p-3.5">
+              <div className="flex items-center gap-1.5 border-b border-slate-100 pb-2">
+                <span className="h-2 w-2 rounded-full bg-emerald-500" />
+                <span className="text-[10px] font-bold text-slate-800 sm:text-xs">Live Chat</span>
+                <MessageCircle className="ml-auto h-3.5 w-3.5 text-indigo-600" />
+              </div>
+              <div className="space-y-1.5 pt-2">
+                <p className="w-[90%] rounded-lg rounded-tl-none bg-slate-100 px-2 py-1.5 text-[8px] leading-tight text-slate-700 sm:text-[10px]">Hello! How can we help?</p>
+                <p className="ml-auto w-[80%] rounded-lg rounded-tr-none bg-indigo-600 px-2 py-1.5 text-[8px] leading-tight text-white sm:text-[10px]">Is this available?</p>
+                <p className="w-[90%] rounded-lg rounded-tl-none bg-slate-100 px-2 py-1.5 text-[8px] leading-tight text-slate-700 sm:text-[10px]">Let’s chat with a seller.</p>
+              </div>
+              <button type="button" onClick={() => setCurrentView('interactive-service')} className="mt-2 w-full rounded-lg bg-indigo-50 py-1.5 text-[8px] font-bold text-indigo-700 sm:text-[10px]">Join a chat room</button>
             </div>
 
-            {/* Floating badges */}
-            <div className="absolute -top-4 -left-4 px-4 py-2 rounded-xl bg-gradient-to-r from-purple-500/20 to-indigo-600/20 border border-purple-500/30 backdrop-blur-sm">
-              <div className="flex items-center gap-2">
-                <Heart className="w-4 h-4 text-purple-400" />
-                <span className="text-sm font-semibold text-purple-400">Collect Payments</span>
+            <button type="button" onClick={() => setCurrentView('vindi-edu')} aria-label="Explore online education"
+              className="absolute bottom-4 right-0 z-30 w-[31%] overflow-hidden rounded-2xl border-4 border-white bg-slate-950 text-left shadow-2xl shadow-slate-950/30 transition hover:-translate-y-1 sm:bottom-7 sm:w-[29%] sm:rounded-3xl sm:border-[6px]">
+              <div className="relative h-20 sm:h-28">
+                <img src={educationPreviewImage} alt="Students learning together" className="h-full w-full object-cover" />
+                <span className="absolute inset-0 flex items-center justify-center bg-slate-950/20">
+                  <span className="flex h-8 w-8 items-center justify-center rounded-full bg-white/90 text-indigo-700"><Play className="ml-0.5 h-4 w-4 fill-current" /></span>
+                </span>
               </div>
-            </div>
-            <div className="absolute -bottom-4 -right-4 px-4 py-2 rounded-xl bg-gradient-to-r from-amber-500/20 to-orange-600/20 border border-amber-500/30 backdrop-blur-sm">
-              <div className="flex items-center gap-2">
-                <Globe className="w-4 h-4 text-amber-400" />
-                <span className="text-sm font-semibold text-amber-400">Worldwide</span>
+              <div className="px-2 py-1.5 sm:px-3 sm:py-2">
+                <p className="text-[8px] font-bold text-white sm:text-[10px]">Learn Online</p>
+                <p className="mt-0.5 truncate text-[7px] text-slate-300 sm:text-[9px]">Courses for your next skill</p>
               </div>
-            </div>
+            </button>
           </div>
         </div>
 
-        {/* Showcase Grid */}
-        <div className="mt-24">
-          <div className="text-center mb-10">
-            <h2 className="text-3xl sm:text-4xl font-bold text-white mb-4">Built for Digital Schools, Stores, and Live Experiences</h2>
-            <p className="text-gray-400 max-w-3xl mx-auto">VindiStream brings together online classes, ecommerce, and live events so your audience can learn, shop, and engage in one place.</p>
-          </div>
-          <div className="grid md:grid-cols-3 gap-6">
-            {showcaseItems.map((item, i) => (
-              <div key={i} className="overflow-hidden rounded-2xl border border-gray-800/70 bg-gray-900/60 backdrop-blur-sm">
-                <img src={item.image} alt={item.title} className="h-48 w-full object-cover" />
-                <div className={`h-1 w-full bg-gradient-to-r ${item.accent}`} />
-                <div className="p-6">
-                  <h3 className="text-xl font-semibold text-white mb-2">{item.title}</h3>
-                  <p className="text-sm text-gray-400 leading-relaxed">{item.description}</p>
-                </div>
+        <div className="relative z-10 bg-[#071344] text-white">
+          <div className="mx-auto grid max-w-[1600px] grid-cols-2 gap-3 px-4 py-4 sm:grid-cols-4 sm:gap-5 sm:px-8 lg:px-10">
+            {[
+              { icon: <ShieldCheck className="h-5 w-5 text-emerald-400" />, label: 'Secure & Reliable' },
+              { icon: <Zap className="h-5 w-5 text-amber-400" />, label: 'Fast & Easy' },
+              { icon: <Users className="h-5 w-5 text-blue-400" />, label: 'For Everyone' },
+              { icon: <span className="text-lg font-black text-amber-400">V</span>, label: `Powered by ${branding.appName}` },
+            ].map(benefit => (
+              <div key={benefit.label} className="flex items-center justify-center gap-2 text-xs font-semibold text-white/90 sm:text-sm">
+                {benefit.icon}<span>{benefit.label}</span>
               </div>
             ))}
           </div>
         </div>
+      </section>
 
+      <div className="relative z-10 mx-auto max-w-7xl px-4 py-14 sm:px-6 sm:py-20 hidden lg:block">
         {/* Features Grid */}
         <div className="mt-24">
           <div className="text-center mb-12">
@@ -295,45 +262,6 @@ const HeroSection: React.FC = () => {
                 <h3 className="text-lg font-semibold text-white mb-2">{feat.title}</h3>
                 <p className="text-sm text-gray-400 leading-relaxed">{feat.desc}</p>
               </div>
-            ))}
-          </div>
-        </div>
-
-        {/* Camera Sources */}
-        <div className="mt-24">
-          <div className="text-center mb-12">
-            <h2 className="text-3xl sm:text-4xl font-bold text-white mb-4">Stream From Any Camera</h2>
-            <p className="text-gray-400">Connect your preferred camera source and go live in seconds</p>
-          </div>
-          <div className="grid md:grid-cols-3 gap-6">
-            {[
-              { icon: <svg xmlns="http://www.w3.org/2000/svg" className="w-8 h-8" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5"><rect x="5" y="2" width="14" height="20" rx="3"/><circle cx="12" cy="18" r="1"/></svg>, title: 'Mobile Phone', desc: 'Stream via WebRTC from iPhone or Android. Switch front/back cameras instantly.', protocol: 'WebRTC', devices: ['iPhone 15 Pro', 'Samsung Galaxy S24', 'Google Pixel 8'] },
-              { icon: <svg xmlns="http://www.w3.org/2000/svg" className="w-8 h-8" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5"><rect x="2" y="3" width="20" height="14" rx="2"/><line x1="8" y1="21" x2="16" y2="21"/><line x1="12" y1="17" x2="12" y2="21"/></svg>, title: 'Laptop Webcam', desc: 'Use your built-in or external webcam. Full HD support with device selection.', protocol: 'WebRTC', devices: ['Logitech C920 HD', 'Logitech Brio 4K', 'Built-in Webcam'] },
-              { icon: <Camera className="w-8 h-8" />, title: 'External Camera', desc: 'Professional cameras via RTMP/SRT. Perfect for multi-camera production setups.', protocol: 'RTMP / SRT', devices: ['PTZ Camera', 'GoPro Hero 12', 'Sony Alpha'] },
-            ].map((cam, i) => (
-              <button
-                key={i}
-                onClick={handleGoLive}
-                className="group text-left p-8 rounded-2xl bg-gradient-to-b from-gray-900/80 to-gray-900/40 border border-gray-800/50 hover:border-purple-500/40 transition-all duration-300 hover:-translate-y-1"
-              >
-                <div className="text-purple-400 mb-6">{cam.icon}</div>
-                <h3 className="text-xl font-bold text-white mb-2">{cam.title}</h3>
-                <p className="text-sm text-gray-400 mb-4">{cam.desc}</p>
-                <div className="flex items-center gap-2 mb-4">
-                  <span className="px-2 py-1 rounded text-xs font-mono bg-purple-500/10 text-purple-400 border border-purple-500/20">{cam.protocol}</span>
-                </div>
-                <div className="space-y-1">
-                  {cam.devices.map((d, j) => (
-                    <div key={j} className="text-xs text-gray-500 flex items-center gap-2">
-                      <span className="w-1 h-1 bg-gray-600 rounded-full" />
-                      {d}
-                    </div>
-                  ))}
-                </div>
-                <div className="mt-6 flex items-center gap-2 text-sm text-purple-400 font-medium group-hover:gap-3 transition-all">
-                  Start Streaming <ArrowRight className="w-4 h-4" />
-                </div>
-              </button>
             ))}
           </div>
         </div>

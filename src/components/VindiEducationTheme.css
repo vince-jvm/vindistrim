@@ -1,0 +1,795 @@
+.vindi-edu-theme {
+  --vindi-edu-ink: #10194c;
+  --vindi-edu-muted: #596584;
+  --vindi-edu-border: #e0e6ff;
+  min-height: 100vh;
+  color: var(--vindi-edu-ink);
+  color-scheme: light;
+  background-color: #f7f8ff;
+  background-image:
+    radial-gradient(ellipse at 0% 0%, rgb(47 73 230 / 12%), transparent 34rem),
+    radial-gradient(ellipse at 100% 35%, rgb(119 88 255 / 8%), transparent 30rem);
+}
+
+.vindi-edu-theme [class*="bg-gray-950"],
+.vindi-edu-theme [class*="bg-slate-950"] {
+  background-color: #f7f8ff !important;
+}
+
+.vindi-edu-theme [class*="bg-gray-900"],
+.vindi-edu-theme [class*="bg-gray-800"],
+.vindi-edu-theme [class*="bg-gray-700"],
+.vindi-edu-theme [class*="bg-slate-900"],
+.vindi-edu-theme [class*="bg-slate-800"] {
+  background-color: #fff !important;
+}
+
+.vindi-edu-theme [class*="from-gray-900"][class*="to-gray-900"] {
+  background-image: linear-gradient(180deg, #fff, #f8f9ff) !important;
+}
+
+.vindi-edu-theme [class~="text-white"],
+.vindi-edu-theme [class~="text-gray-100"],
+.vindi-edu-theme [class~="text-gray-200"],
+.vindi-edu-theme [class~="text-gray-300"],
+.vindi-edu-theme [class~="text-slate-100"],
+.vindi-edu-theme [class~="text-slate-200"],
+.vindi-edu-theme [class~="text-slate-300"] {
+  color: var(--vindi-edu-ink) !important;
+}
+
+.vindi-edu-theme [class~="text-gray-400"],
+.vindi-edu-theme [class~="text-gray-500"],
+.vindi-edu-theme [class~="text-gray-600"],
+.vindi-edu-theme [class~="text-slate-400"],
+.vindi-edu-theme [class~="text-slate-500"],
+.vindi-edu-theme [class~="text-slate-600"] {
+  color: var(--vindi-edu-muted) !important;
+}
+
+.vindi-edu-theme [class~="text-purple-300"],
+.vindi-edu-theme [class~="text-purple-400"],
+.vindi-edu-theme [class~="text-indigo-300"],
+.vindi-edu-theme [class~="text-indigo-400"] {
+  color: #5428cc !important;
+}
+
+.vindi-edu-theme button[class~="text-white"][class*="bg-purple-"],
+.vindi-edu-theme button[class~="text-white"][class*="bg-indigo-"],
+.vindi-edu-theme button[class~="text-white"][class*="bg-blue-"],
+.vindi-edu-theme button[class~="text-white"][class*="bg-cyan-"],
+.vindi-edu-theme button[class~="text-white"][class*="bg-emerald-"],
+.vindi-edu-theme button[class~="text-white"][class*="bg-red-"],
+.vindi-edu-theme button[class~="text-white"][class*="bg-gradient"] {
+  color: #fff !important;
+}
+
+.vindi-edu-theme button[class~="bg-amber-500"],
+.vindi-edu-theme button[class~="bg-yellow-500"],
+.vindi-edu-theme [role="tab"][class~="bg-amber-500"],
+.vindi-edu-theme [role="tab"][class~="bg-yellow-500"] {
+  color: #fff !important;
+  background-color: #5b21d6 !important;
+}
+
+.vindi-edu-theme button[class~="text-white"][class*="bg-purple-"] [class~="text-white"],
+.vindi-edu-theme button[class~="text-white"][class*="bg-indigo-"] [class~="text-white"],
+.vindi-edu-theme button[class~="text-white"][class*="bg-blue-"] [class~="text-white"],
+.vindi-edu-theme button[class~="text-white"][class*="bg-gradient"] [class~="text-white"] {
+  color: #fff !important;
+}
+
+.vindi-edu-theme [class*="border-gray-700"],
+.vindi-edu-theme [class*="border-gray-800"],
+.vindi-edu-theme [class*="border-slate-700"],
+.vindi-edu-theme [class*="border-slate-800"] {
+  border-color: var(--vindi-edu-border) !important;
+}
+
+.vindi-edu-theme [class~="rounded-2xl"][class*="bg-gray-900"],
+.vindi-edu-theme [class~="rounded-2xl"][class*="bg-gray-800"],
+.vindi-edu-theme [class~="rounded-xl"][class*="bg-gray-900"],
+.vindi-edu-theme [class~="rounded-xl"][class*="bg-gray-800"] {
+  border: 1px solid var(--vindi-edu-border);
+  box-shadow: 0 12px 30px rgb(46 64 154 / 9%);
+}
+
+.vindi-edu-theme input:not([type="checkbox"]):not([type="radio"]),
+.vindi-edu-theme select,
+.vindi-edu-theme textarea {
+  color: var(--vindi-edu-ink) !important;
+  background-color: #fff !important;
+  border-color: var(--vindi-edu-border) !important;
+  border-radius: 0.75rem;
+}
+
+.vindi-edu-theme input::placeholder,
+.vindi-edu-theme textarea::placeholder {
+  color: #7882a0 !important;
+}
+
+.vindi-edu-theme a:not([class*="bg-"]) {
+  color: #4b2acb;
+}
+
+.vindi-edu-theme .vindi-edu-dashboard {
+  --vindi-edu-accent: #5b21d6;
+}
+
+.vindi-edu-theme .vindi-edu-dashboard-hero {
+  position: relative;
+  display: flex;
+  min-height: 220px;
+  align-items: center;
+  overflow: hidden;
+  border-radius: 1.75rem;
+  padding: clamp(1.5rem, 4vw, 2.75rem);
+  color: #fff;
+  background:
+    radial-gradient(ellipse at 82% 18%, rgb(167 85 255 / 70%), transparent 36%),
+    linear-gradient(112deg, #17156d 0%, #3211b9 58%, #7528e9 100%);
+  box-shadow: 0 18px 38px rgb(51 24 164 / 20%);
+}
+
+.vindi-edu-theme .vindi-edu-dashboard-hero-copy {
+  position: relative;
+  z-index: 1;
+  max-width: 62%;
+}
+
+.vindi-edu-theme .vindi-edu-dashboard-hero-eyebrow {
+  margin: 0 0 0.85rem;
+  color: rgb(255 255 255 / 78%);
+  font-size: 0.75rem;
+  font-weight: 700;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+}
+
+.vindi-edu-theme .vindi-edu-dashboard-hero h1 {
+  margin: 0;
+  color: #fff !important;
+  font-size: clamp(1.8rem, 4vw, 2.75rem);
+  font-weight: 800;
+  line-height: 1.12;
+}
+
+.vindi-edu-theme .vindi-edu-dashboard-hero h1 span {
+  display: block;
+}
+
+.vindi-edu-theme .vindi-edu-dashboard-hero-subtitle {
+  max-width: 29rem;
+  margin: 0.7rem 0 0;
+  color: rgb(239 239 255 / 88%);
+  font-size: clamp(0.9rem, 2vw, 1.1rem);
+  line-height: 1.5;
+}
+
+.vindi-edu-theme .vindi-edu-dashboard-hero-accent {
+  display: block;
+  width: 4.5rem;
+  height: 0.35rem;
+  margin-top: 1.2rem;
+  border-radius: 9999px;
+  background: #8b35ff;
+}
+
+.vindi-edu-theme .vindi-edu-dashboard-hero-action {
+  margin-top: 1rem;
+}
+
+.vindi-edu-theme .vindi-edu-dashboard-upgrade-button {
+  display: inline-flex;
+  min-height: 2.6rem;
+  align-items: center;
+  justify-content: center;
+  gap: 0.45rem;
+  border: 0;
+  border-radius: 9999px;
+  padding: 0.55rem 1rem;
+  color: #4314b3;
+  background: #fff;
+  box-shadow: 0 7px 16px rgb(15 8 80 / 23%);
+  font-size: 0.85rem;
+  font-weight: 750;
+  white-space: nowrap;
+  transition: transform 160ms ease, box-shadow 160ms ease;
+}
+
+.vindi-edu-theme .vindi-edu-dashboard-upgrade-button:hover {
+  transform: translateY(-1px);
+  box-shadow: 0 10px 20px rgb(15 8 80 / 30%);
+}
+
+.vindi-edu-theme .vindi-edu-dashboard-upgrade-button svg {
+  width: 1rem;
+  height: 1rem;
+}
+
+.vindi-edu-theme .vindi-edu-dashboard-hero-art {
+  position: absolute;
+  top: 50%;
+  right: clamp(1.25rem, 7vw, 5rem);
+  display: grid;
+  width: clamp(8rem, 22vw, 13rem);
+  aspect-ratio: 1;
+  place-items: center;
+  transform: translateY(-50%);
+}
+
+.vindi-edu-theme .vindi-edu-dashboard-hero-orbit {
+  position: absolute;
+  inset: 0;
+  border: 1px solid rgb(255 255 255 / 22%);
+  border-radius: 42% 58% 64% 36% / 43% 42% 58% 57%;
+  background: rgb(255 255 255 / 8%);
+  transform: rotate(-18deg);
+}
+
+.vindi-edu-theme .vindi-edu-dashboard-hero-icon {
+  width: 58%;
+  height: 58%;
+  color: #fff;
+  filter: drop-shadow(0 10px 12px rgb(10 4 72 / 28%));
+}
+
+.vindi-edu-theme .vindi-edu-dashboard-tabs {
+  max-width: 100%;
+  border-color: #e4e6ff;
+  border-radius: 1.25rem;
+  box-shadow: 0 8px 20px rgb(45 53 130 / 7%);
+  scrollbar-width: thin;
+}
+
+.vindi-edu-theme .vindi-edu-dashboard-tabs button {
+  min-height: 2.65rem;
+  border-radius: 0.9rem;
+  font-weight: 650;
+}
+
+.vindi-edu-theme .vindi-edu-dashboard-tabs button[class*="bg-amber-500"],
+.vindi-edu-theme .vindi-edu-dashboard-tabs button[class*="bg-emerald-600"],
+.vindi-edu-theme .vindi-edu-dashboard-tabs button[class*="bg-rose-600"] {
+  color: #fff !important;
+  background: linear-gradient(110deg, #6025dd, #3910b6) !important;
+  box-shadow: 0 6px 12px rgb(71 25 185 / 20%);
+}
+
+.vindi-edu-theme .vindi-edu-student-primary-tabs {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.3rem;
+  overflow: hidden;
+  border-radius: 1.4rem;
+  padding: 0.3rem;
+  background: #e9e9ff;
+}
+
+.vindi-edu-theme .vindi-edu-student-primary-tab {
+  display: flex;
+  min-height: 3.75rem;
+  align-items: center;
+  justify-content: center;
+  gap: 0.65rem;
+  border: 0;
+  border-radius: 1.15rem;
+  padding: 0.6rem 0.75rem;
+  color: #18215b;
+  background: transparent;
+  font-size: clamp(0.82rem, 2.5vw, 1rem);
+  font-weight: 700;
+  transition: background-color 160ms ease, color 160ms ease, box-shadow 160ms ease;
+}
+
+.vindi-edu-theme .vindi-edu-student-primary-tab svg {
+  width: 1.4rem;
+  height: 1.4rem;
+  flex: 0 0 auto;
+}
+
+.vindi-edu-theme .vindi-edu-student-primary-tab[aria-current="page"] {
+  color: #fff;
+  background: linear-gradient(110deg, #6727e5, #3511b9);
+  box-shadow: 0 8px 16px rgb(68 27 177 / 24%);
+}
+
+.vindi-edu-theme .vindi-edu-student-quick-links {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 0.85rem;
+}
+
+.vindi-edu-theme .vindi-edu-student-quick-link {
+  display: flex;
+  min-width: 0;
+  min-height: 5rem;
+  align-items: center;
+  gap: 0.8rem;
+  border: 1px solid #e4e6ff;
+  border-radius: 1.2rem;
+  padding: 0.8rem;
+  color: #111a52;
+  background: rgb(255 255 255 / 92%);
+  box-shadow: 0 8px 18px rgb(56 54 150 / 9%);
+  text-align: left;
+  transition: transform 160ms ease, border-color 160ms ease, box-shadow 160ms ease;
+}
+
+.vindi-edu-theme .vindi-edu-student-quick-link:hover {
+  transform: translateY(-2px);
+  border-color: #b6a1ff;
+  box-shadow: 0 12px 22px rgb(56 54 150 / 14%);
+}
+
+.vindi-edu-theme .vindi-edu-student-quick-link[aria-current="page"] {
+  border-color: #7a4be5;
+  box-shadow: 0 0 0 2px rgb(122 75 229 / 12%), 0 8px 18px rgb(56 54 150 / 9%);
+}
+
+.vindi-edu-theme .vindi-edu-student-quick-link-icon {
+  display: grid;
+  width: 3rem;
+  height: 3rem;
+  flex: 0 0 auto;
+  place-items: center;
+  border-radius: 0.9rem;
+}
+
+.vindi-edu-theme .vindi-edu-student-quick-link-icon svg {
+  width: 1.8rem;
+  height: 1.8rem;
+}
+
+.vindi-edu-theme .vindi-edu-student-quick-link-icon[data-tone="purple"] {
+  color: #6426d9;
+  background: #f0e8ff;
+}
+
+.vindi-edu-theme .vindi-edu-student-quick-link-icon[data-tone="blue"] {
+  color: #1261df;
+  background: #e6efff;
+}
+
+.vindi-edu-theme .vindi-edu-student-quick-link-icon[data-tone="green"] {
+  color: #08a848;
+  background: #e5f8ec;
+}
+
+.vindi-edu-theme .vindi-edu-student-quick-link-icon[data-tone="orange"] {
+  color: #ef7200;
+  background: #fff0dd;
+}
+
+.vindi-edu-theme .vindi-edu-student-quick-link-copy {
+  min-width: 0;
+  flex: 1 1 auto;
+}
+
+.vindi-edu-theme .vindi-edu-student-quick-link-label,
+.vindi-edu-theme .vindi-edu-student-quick-link-description {
+  display: block;
+}
+
+.vindi-edu-theme .vindi-edu-student-quick-link-label {
+  font-size: clamp(0.82rem, 2.5vw, 1rem);
+  font-weight: 700;
+  line-height: 1.25;
+}
+
+.vindi-edu-theme .vindi-edu-student-quick-link-description {
+  margin-top: 0.25rem;
+  color: #596584;
+  font-size: 0.76rem;
+  line-height: 1.2;
+}
+
+.vindi-edu-theme .vindi-edu-student-quick-link-arrow {
+  width: 1.25rem;
+  height: 1.25rem;
+  flex: 0 0 auto;
+  color: #6026d5;
+}
+
+.vindi-edu-theme .vindi-edu-student-page-header,
+.vindi-edu-theme .vindi-edu-social-page-header {
+  display: grid;
+  gap: 1.25rem;
+  border: 1px solid #e3e5ff;
+  border-radius: 1.5rem;
+  padding: clamp(1rem, 3vw, 1.5rem);
+  background: #fff;
+  box-shadow: 0 10px 24px rgb(46 64 154 / 8%);
+}
+
+.vindi-edu-theme .vindi-edu-student-back-button {
+  display: inline-flex;
+  width: fit-content;
+  min-height: 2.5rem;
+  align-items: center;
+  gap: 0.5rem;
+  border: 1px solid #ded9ff;
+  border-radius: 0.8rem;
+  padding: 0.5rem 0.8rem;
+  color: #4b24c5;
+  background: #f7f5ff;
+  font-size: 0.875rem;
+  font-weight: 700;
+}
+
+.vindi-edu-theme .vindi-edu-student-back-button:hover {
+  border-color: #b7a4ff;
+  background: #efebff;
+}
+
+.vindi-edu-theme .vindi-edu-student-back-button svg {
+  width: 1rem;
+  height: 1rem;
+}
+
+.vindi-edu-theme .vindi-edu-student-page-title {
+  display: flex;
+  align-items: center;
+  gap: 1rem;
+}
+
+.vindi-edu-theme .vindi-edu-student-page-title h1,
+.vindi-edu-theme .vindi-edu-social-page-header h1 {
+  margin: 0;
+  color: #10194c;
+  font-size: clamp(1.25rem, 2.5vw, 1.75rem);
+  font-weight: 800;
+}
+
+.vindi-edu-theme .vindi-edu-student-page-title p,
+.vindi-edu-theme .vindi-edu-social-page-header p {
+  margin: 0.25rem 0 0;
+  color: #596584;
+  font-size: 0.9rem;
+}
+
+.vindi-edu-theme .vindi-edu-social-page-header {
+  grid-template-columns: auto 1fr;
+  align-items: center;
+  margin-bottom: 1.5rem;
+}
+
+.vindi-edu-theme .vindi-edu-student-stats {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+.vindi-edu-theme .vindi-edu-student-promo {
+  display: flex;
+  min-height: 6rem;
+  align-items: center;
+  gap: 1.25rem;
+  overflow: hidden;
+  border-radius: 1.5rem;
+  padding: 1rem 1.5rem;
+  color: #29117d;
+  background:
+    radial-gradient(ellipse at 96% 120%, #7b21ed 0 18%, transparent 18.5%),
+    linear-gradient(100deg, #e6d9ff, #f0eaff 65%, #d7c6ff);
+}
+
+.vindi-edu-theme .vindi-edu-student-promo > svg {
+  width: 4.5rem;
+  height: 4.5rem;
+  flex: 0 0 auto;
+  color: #f2a900;
+  filter: drop-shadow(0 5px 5px rgb(46 20 128 / 22%));
+}
+
+.vindi-edu-theme .vindi-edu-student-promo h2 {
+  margin: 0;
+  color: #3e1aaf;
+  font-size: clamp(1.05rem, 2vw, 1.4rem);
+  font-weight: 800;
+}
+
+.vindi-edu-theme .vindi-edu-student-promo p {
+  margin: 0.25rem 0 0;
+  color: #172052;
+  font-size: clamp(0.88rem, 1.7vw, 1.05rem);
+}
+
+.vindi-edu-theme .vindi-edu-stat-card {
+  display: flex;
+  min-height: 9.5rem;
+  align-items: center;
+  justify-content: center;
+  border-color: #e3e5ff;
+  border-bottom: 4px solid #6727df;
+  border-radius: 1.5rem;
+  box-shadow: 0 10px 22px rgb(53 59 143 / 10%);
+}
+
+.vindi-edu-theme .vindi-edu-stat-card > div {
+  align-items: center;
+  flex-direction: column-reverse;
+  text-align: center;
+}
+
+.vindi-edu-theme .vindi-edu-stat-card-icon {
+  width: 3.5rem;
+  height: 3.5rem;
+  margin-bottom: 0.45rem;
+  border-radius: 9999px;
+  box-shadow: 0 8px 13px rgb(35 23 105 / 18%);
+}
+
+.vindi-edu-theme .vindi-edu-stat-card p:first-child {
+  font-size: 0.88rem;
+  font-weight: 600;
+}
+
+.vindi-edu-theme .vindi-edu-stat-card p:nth-child(2) {
+  margin-top: 0.1rem;
+  font-size: 1.7rem;
+  line-height: 1.1;
+}
+
+@media (max-width: 640px) {
+  .vindi-edu-theme .vindi-edu-dashboard-hero {
+    min-height: 190px;
+    border-radius: 1.5rem;
+    padding: 1.4rem;
+  }
+
+  .vindi-edu-theme .vindi-edu-dashboard-hero-copy {
+    max-width: 72%;
+  }
+
+  .vindi-edu-theme .vindi-edu-dashboard-hero-art {
+    right: -0.75rem;
+    width: 8.5rem;
+    opacity: 0.82;
+  }
+
+  .vindi-edu-theme .vindi-edu-student-primary-tab {
+    gap: 0.4rem;
+    padding-right: 0.4rem;
+    padding-left: 0.4rem;
+    font-size: 0.78rem;
+  }
+
+  .vindi-edu-theme .vindi-edu-stat-card {
+    min-height: 8rem;
+    padding: 0.65rem 0.35rem;
+    border-radius: 1.2rem;
+  }
+
+  .vindi-edu-theme .vindi-edu-stat-card-icon {
+    width: 2.5rem;
+    height: 2.5rem;
+  }
+
+  .vindi-edu-theme .vindi-edu-stat-card p:first-child {
+    font-size: 0.72rem;
+  }
+
+  .vindi-edu-theme .vindi-edu-stat-card p:nth-child(2) {
+    font-size: 1.4rem;
+  }
+
+  .vindi-edu-theme .vindi-edu-stat-card p:nth-child(3) {
+    font-size: 0.65rem;
+  }
+
+  .vindi-edu-theme .vindi-edu-student-quick-links {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 0.55rem;
+  }
+
+  .vindi-edu-theme .vindi-edu-student-quick-link {
+    min-height: 4.65rem;
+    gap: 0.5rem;
+    border-radius: 1.1rem;
+    padding: 0.6rem;
+  }
+
+  .vindi-edu-theme .vindi-edu-student-quick-link-icon {
+    width: 2.4rem;
+    height: 2.4rem;
+    border-radius: 0.75rem;
+  }
+
+  .vindi-edu-theme .vindi-edu-student-quick-link-icon svg {
+    width: 1.5rem;
+    height: 1.5rem;
+  }
+
+  .vindi-edu-theme .vindi-edu-student-quick-link-description {
+    display: none;
+  }
+
+  .vindi-edu-theme .vindi-edu-student-quick-link:last-child {
+    grid-column: 1 / -1;
+  }
+
+  .vindi-edu-theme .vindi-edu-student-stats {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+
+  .vindi-edu-theme .vindi-edu-student-promo {
+    min-height: 5rem;
+    gap: 0.8rem;
+    padding: 0.8rem 1rem;
+  }
+
+  .vindi-edu-theme .vindi-edu-student-promo > svg {
+    width: 3.2rem;
+    height: 3.2rem;
+  }
+}
+
+@media (max-width: 360px) {
+  .vindi-edu-theme .vindi-edu-student-stats {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .vindi-edu-theme .vindi-edu-student-stats > .vindi-edu-stat-card:last-child {
+    grid-column: 1 / -1;
+  }
+}
+
+.vindi-edu-theme .vindi-edu-ai-assistant {
+  width: 100%;
+  min-width: 0;
+}
+
+.vindi-edu-theme .vindi-edu-ai-chat {
+  border-color: #e1e4ff;
+  border-radius: 1.5rem;
+  color: #10194c;
+  background: #fff;
+  box-shadow: 0 18px 40px rgb(46 64 154 / 12%);
+}
+
+.vindi-edu-theme .vindi-edu-ai-sidebar {
+  color: #f8f8ff !important;
+  background: linear-gradient(180deg, #17165f, #241080) !important;
+}
+
+.vindi-edu-theme .vindi-edu-ai-sidebar [class*="text-slate-"] {
+  color: #d4d7ff !important;
+}
+
+.vindi-edu-theme .vindi-edu-ai-sidebar [class*="text-violet-"] {
+  color: #c9b8ff !important;
+}
+
+.vindi-edu-theme .vindi-edu-ai-sidebar button:hover {
+  background-color: rgb(255 255 255 / 10%);
+  color: #fff !important;
+}
+
+.vindi-edu-theme .vindi-edu-ai-chat-header {
+  border-color: #e8e9f8;
+  background: #fff;
+}
+
+.vindi-edu-theme .vindi-edu-ai-chat-header [class*="text-slate-"] {
+  color: #273267 !important;
+}
+
+.vindi-edu-theme .vindi-edu-ai-chat-header button:hover {
+  color: #5927ca !important;
+  background: #f3efff;
+}
+
+.vindi-edu-theme .vindi-edu-ai-chat-scroll {
+  background: #fbfbff;
+}
+
+.vindi-edu-theme .vindi-edu-ai-empty-state > div:first-child {
+  border-color: #e2d9ff;
+  color: #6225d7;
+  background: #f2edff;
+}
+
+.vindi-edu-theme .vindi-edu-ai-empty-state h1 {
+  color: #111a52 !important;
+}
+
+.vindi-edu-theme .vindi-edu-ai-empty-state > p {
+  color: #596584 !important;
+}
+
+.vindi-edu-theme .vindi-edu-ai-starter {
+  border-color: #e3e5ff;
+  color: #111a52;
+  background: #fff !important;
+  box-shadow: 0 5px 14px rgb(46 64 154 / 6%);
+}
+
+.vindi-edu-theme .vindi-edu-ai-starter:hover {
+  border-color: #b6a1ff;
+  background: #faf8ff !important;
+  box-shadow: 0 9px 18px rgb(46 64 154 / 10%);
+}
+
+.vindi-edu-theme .vindi-edu-ai-starter [class*="bg-violet-"] {
+  color: #6426d9 !important;
+  background: #f0eaff !important;
+}
+
+.vindi-edu-theme .vindi-edu-ai-starter [class*="text-slate-100"] {
+  color: #10194c !important;
+}
+
+.vindi-edu-theme .vindi-edu-ai-starter [class*="text-slate-400"] {
+  color: #66708d !important;
+}
+
+.vindi-edu-theme .vindi-edu-ai-message.is-assistant {
+  border-bottom: 1px solid #e8e6f5;
+  background: #f4f1ff !important;
+}
+
+.vindi-edu-theme .vindi-edu-ai-message.is-user {
+  background: #fff;
+}
+
+.vindi-edu-theme .vindi-edu-ai-message [class*="text-slate-"] {
+  color: #25305f !important;
+}
+
+.vindi-edu-theme .vindi-edu-ai-composer-area {
+  border-top: 1px solid #e7e8f7;
+  background: #fff;
+}
+
+.vindi-edu-theme .vindi-edu-ai-composer {
+  border-color: #dfe2f4;
+  background: #fff !important;
+  box-shadow: 0 8px 20px rgb(46 64 154 / 8%);
+}
+
+.vindi-edu-theme .vindi-edu-ai-composer:focus-within {
+  border-color: #9d7cf1;
+  box-shadow: 0 0 0 3px rgb(107 64 213 / 12%);
+}
+
+.vindi-edu-theme .vindi-edu-ai-composer [class*="text-slate-"] {
+  color: #596584 !important;
+}
+
+.vindi-edu-theme .vindi-edu-ai-composer button[class~="text-white"][class*="bg-violet-"] {
+  color: #fff !important;
+  background: #6426d9 !important;
+}
+
+.vindi-edu-theme .vindi-edu-ai-composer button[class~="text-white"][class*="bg-violet-"]:hover {
+  background: #4f1fba !important;
+}
+
+.vindi-edu-theme .vindi-edu-ai-composer [class*="bg-[#40414f]"] {
+  border-color: #e0e3f3;
+  color: #273267 !important;
+  background: #f6f7fc !important;
+}
+
+@media (max-width: 640px) {
+  .vindi-edu-theme .vindi-edu-ai-chat {
+    border-radius: 1.2rem;
+  }
+
+  .vindi-edu-theme .vindi-edu-ai-empty-state {
+    padding: 1.5rem 1rem;
+  }
+
+  .vindi-edu-theme .vindi-edu-ai-empty-state h1 {
+    font-size: 1.5rem;
+  }
+
+  .vindi-edu-theme .vindi-edu-ai-starter {
+    gap: 0.65rem;
+    padding: 0.85rem;
+  }
+
+  .vindi-edu-theme .vindi-edu-ai-composer-area {
+    padding-right: 0.75rem;
+    padding-left: 0.75rem;
+  }
+}

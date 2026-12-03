@@ -5,7 +5,8 @@ import MessagingPanel from '../MessagingPanel';
 import AnnouncementPanel from '../AnnouncementPanel';
 import AttendanceNotificationPanel from '../AttendanceNotificationPanel';
 import SchoolFeePayment from '../SchoolFeePayment';
-import { Calendar, ClipboardList, Award, DollarSign, Send, MessageCircle, TrendingUp, AlertCircle, CheckCircle2, Bell } from 'lucide-react';
+import { Calendar, ClipboardList, Award, DollarSign, Send, MessageCircle, TrendingUp, AlertCircle, CheckCircle2, Bell, Users } from 'lucide-react';
+import DashboardWelcome from './DashboardWelcome';
 
 export default function Parent() {
   const [tab, setTab] = useState<'overview' | 'fees' | 'messages' | 'announcements' | 'attendance'>('overview');
@@ -40,7 +41,13 @@ export default function Parent() {
   ];
 
   return (
-    <div className="space-y-6">
+    <div className="vindi-edu-dashboard space-y-6" data-role="parent">
+      <DashboardWelcome
+        role="Parent"
+        name="Parent"
+        subtitle="Stay connected to your child's learning journey."
+        icon={Users}
+      />
       {/* Child Tracking Card */}
       <div className="bg-gradient-to-r from-rose-500 to-pink-600 rounded-2xl p-4 sm:p-5 text-white flex flex-col gap-4 sm:flex-row sm:items-center hover:shadow-lg transition">
         <img src={IMAGES.student1} alt="child" className="w-16 h-16 rounded-full object-cover border-4 border-white shadow-lg" />
@@ -56,7 +63,7 @@ export default function Parent() {
       </div>
 
       {/* Quick Stats */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3 sm:gap-4">
+      <div className="grid grid-cols-2 xl:grid-cols-4 gap-3 sm:gap-4">
         <StatCard label="Attendance" value={`${childProgress.attendance}%`} icon={Calendar} color="bg-blue-500" sub="Present today" />
         <StatCard label="Homework Done" value={`${childProgress.homeworkDone}/${childProgress.homeworkTotal}`} icon={ClipboardList} color="bg-emerald-500" />
         <StatCard label="Avg Score" value={`${childProgress.avgScore}%`} icon={Award} color="bg-amber-500" sub="Grade A" />
@@ -87,7 +94,7 @@ export default function Parent() {
       </div>
 
       {/* Tab Navigation */}
-      <div className="flex flex-wrap gap-2 bg-white p-1.5 rounded-xl border border-gray-200 w-full sm:w-fit overflow-x-auto">
+      <div className="vindi-edu-dashboard-tabs flex flex-wrap gap-2 bg-white p-1.5 rounded-xl border border-gray-200 w-full sm:w-fit overflow-x-auto">
         {[['overview', 'Overview'], ['fees', 'School Fees'], ['attendance', 'Attendance'], ['messages', 'Messages'], ['announcements', 'Announcements']].map(([k, l]) => (
           <button key={k} onClick={() => setTab(k as any)} className={`px-4 py-2 rounded-lg text-sm font-medium transition whitespace-nowrap ${tab === k ? 'bg-rose-600 text-white' : 'text-gray-600 hover:bg-gray-100'}`}>{l}</button>
         ))}

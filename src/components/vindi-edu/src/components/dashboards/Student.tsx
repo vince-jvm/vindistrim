@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react';
+import { useNavigate } from 'react-router-dom';
 import { StatCard, Section, Pill } from '../widgets';
 import { ANNOUNCEMENTS } from '../../lib/data';
 import { generateContent } from '../../lib/openai';
@@ -11,10 +12,10 @@ import AnnouncementPanel from '../AnnouncementPanel';
 import HomeworkDetail from '../HomeworkDetail';
 import TestDetail from '../TestDetail';
 import DigitalLibrary from '../DigitalLibrary';
-import { BookOpen, ClipboardList, Award, Calendar, Play, Download, Sparkles, ChevronRight, Loader2, AlertCircle } from 'lucide-react';
+import { BookOpen, ClipboardList, Award, Calendar, Play, Download, Sparkles, ChevronRight, Loader2, AlertCircle, GraduationCap, Home, Users, Bot, Library, Megaphone, Trophy, ArrowLeft, MessageSquare } from 'lucide-react';
 import { useAuth } from '../../contexts/AuthContext';
-import SocialFeedPanel from '../SocialFeedPanel';
 import { parseClassMetadata } from '../../lib/classUtils';
+import DashboardWelcome from './DashboardWelcome';
 
 interface GradeRecord {
   id: string;
@@ -78,9 +79,22 @@ interface SubjectResult {
   grade: string;
 }
 
-export default function Student() {
-  const { user } = useAuth();
-  const [tab, setTab] = useState<'dashboard' | 'classes' | 'results' | 'submissions' | 'tutor' | 'ai-assistance' | 'library' | 'announcements'>('dashboard');
+const STUDENT_QUICK_LINKS = [
+  { tab: 'dashboard', label: 'Dashboard', description: 'Overview of your progress', icon: BookOpen, tone: 'purple' },
+  { tab: 'classes', label: 'My Classes', description: 'Access your classes', icon: Users, tone: 'blue' },
+  { tab: 'results', label: 'My Results', description: 'Review your performance', icon: Award, tone: 'green' },
+  { tab: 'submissions', label: 'Submissions', description: 'Submit and view your work', icon: ClipboardList, tone: 'green' },
+  { tab: 'tutor', label: 'AI Tutor', description: 'Get help from AI', icon: Bot, tone: 'purple' },
+  { tab: 'ai-assistance', label: 'AI Assignments', description: 'Complete assignments', icon: Play, tone: 'orange' },
+  { tab: 'library', label: 'Library & VindiStream', description: 'Access learning resources', icon: Library, tone: 'blue' },
+  { tab: 'announcements', label: 'Announcements', description: 'Latest updates and news', icon: Megaphone, tone: 'purple' },
+  { tab: 'social', label: 'School Social', description: 'Connect with your school community', icon: MessageSquare, tone: 'blue' },
+] as const;
+
+export default function Student({ onUpgradeRole }: { onUpgradeRole?: () => void } = {}) {
+  const { user, profile } = useAuth();
+  const navigate = useNavigate();
+  const [tab, setTab] = useState<'dashboard' | 'classes' | 'results' | 'submissions' | 'tutor' | 'ai-assistance' | 'library' | 'announcements' | 'social'>('dashboard');
   const [selectedHomework, setSelectedHomework] = useState<HomeworkItem | null>(null);
   const [selectedTest, setSelectedTest] = useState<TestItem | null>(null);
   const [enrolledClasses, setEnrolledClasses] = useState<ClassInfo[]>([]);
@@ -325,10 +339,11 @@ export default function Student() {
   const studentTests = studentAssignments.filter((item) => item.assignment_type === 'test' || item.assignment_type === 'exam');
   const upcomingHomework = studentHomework.slice(0, 4);
   const upcomingTests = studentTests.slice(0, 4);
-  const classCount = enrolledClasses.length;
+  const activeQuickLink = STUDENT_QUICK_LINKS.find((link) => link.tab === tab);
+  const ActivePageIcon = activeQuickLink?.icon || BookOpen;
 
   return (
-    <div className="space-y-6">
+    <div className="vindi-edu-dashboard space-y-6" data-role="student">
       {selectedHomework && (
         <HomeworkDetail
           title={selectedHomework.title}
@@ -352,27 +367,92 @@ export default function Student() {
         />
       )}
 
-      <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3 sm:gap-4">
-        <StatCard label="My Classes" value={classCount.toString()} icon={BookOpen} color="bg-amber-500" />
-        <StatCard label="Homework Due" value={studentHomework.length.toString()} icon={ClipboardList} color="bg-rose-500" sub="updated live" />
-        <StatCard label="Average Score" value={averageScore !== null ? `${averageScore}%` : 'N/A'} icon={Award} color="bg-emerald-500" sub={averageScore !== null && averageScore >= 80 ? 'Grade A' : averageScore !== null && averageScore >= 70 ? 'Grade B' : 'Improving'} />
-        <StatCard label="Attendance" value={attendancePercent !== null ? `${attendancePercent}%` : 'N/A'} icon={Calendar} color="bg-blue-500" />
-      </div>
-
-      <div className="flex flex-wrap gap-2 bg-white p-1.5 rounded-xl border border-gray-200 w-full sm:w-fit overflow-x-auto">
-        {[
-          ['dashboard', 'Dashboard'],
-          ['classes', 'My Classes'],
-          ['results', 'My Results'],
-          ['submissions', 'Submissions'],
-          ['tutor', 'AI Tutor'],
-          ['ai-assistance', 'AI Assignments'],
-          ['library', 'Library & VindiStream'],
-          ['announcements', 'Announcements'],
-        ].map(([k, l]) => (
-          <button key={k} onClick={() => setTab(k as any)} className={`px-4 py-2 rounded-lg text-sm font-medium transition whitespace-nowrap ${tab === k ? 'bg-amber-500 text-white' : 'text-gray-600 hover:bg-gray-100'}`}>{l}</button>
-        ))}
-      </div>
+      {tab === 'dashboard' ? (
+        <>
+          <DashboardWelcome
+            role="Student"
+            name={profile?.full_name?.trim().split(/\s+/)[0] || 'Student'}
+            subtitle="Your learning journey continues here."
+            icon={GraduationCap}
+            action={onUpgradeRole ? (
+              <button type="button" onClick={onUpgradeRole} className="vindi-edu-dashboard-upgrade-button">
+                <span>Upgrade account</span>
+                <ChevronRight aria-hidden="true" />
+              </button>
+            ) : undefined}
+          />
+          <nav className="vindi-edu-student-primary-tabs" aria-label="Main student pages">
+            {([
+              ['dashboard', 'Main Dashboard', Home],
+              ['classes', 'My Classes', Users],
+            ] as const).map(([key, label, Icon]) => (
+              <button
+                key={key}
+                type="button"
+                aria-current={tab === key ? 'page' : undefined}
+                onClick={() => setTab(key)}
+                className="vindi-edu-student-primary-tab"
+              >
+                <Icon aria-hidden="true" />
+                <span>{label}</span>
+              </button>
+            ))}
+          </nav>
+          <div className="vindi-edu-student-stats grid grid-cols-2 sm:grid-cols-3 gap-3 sm:gap-4">
+            <StatCard label="Homework Due" value={studentHomework.length.toString()} icon={ClipboardList} color="bg-rose-500" sub="updated live" />
+            <StatCard label="Average Score" value={averageScore !== null ? `${averageScore}%` : 'N/A'} icon={Award} color="bg-emerald-500" sub={averageScore !== null && averageScore >= 80 ? 'Grade A' : averageScore !== null && averageScore >= 70 ? 'Grade B' : 'Improving'} />
+            <StatCard label="Attendance" value={attendancePercent !== null ? `${attendancePercent}%` : 'N/A'} icon={Calendar} color="bg-blue-500" />
+          </div>
+          <nav className="vindi-edu-student-quick-links" aria-label="Student learning tools">
+            {STUDENT_QUICK_LINKS.map(({ tab: destination, label, description, icon: Icon, tone }) => (
+              <button
+                key={destination}
+                type="button"
+                onClick={() => {
+                  if (destination === 'social') {
+                    navigate('/vindi-edu/social-wall');
+                    return;
+                  }
+                  setTab(destination);
+                }}
+                className="vindi-edu-student-quick-link"
+              >
+                <span className="vindi-edu-student-quick-link-icon" data-tone={tone}>
+                  <Icon aria-hidden="true" />
+                </span>
+                <span className="vindi-edu-student-quick-link-copy">
+                  <span className="vindi-edu-student-quick-link-label">{label}</span>
+                  <span className="vindi-edu-student-quick-link-description">{description}</span>
+                </span>
+                <ChevronRight className="vindi-edu-student-quick-link-arrow" aria-hidden="true" />
+              </button>
+            ))}
+          </nav>
+          <aside className="vindi-edu-student-promo">
+            <Trophy aria-hidden="true" />
+            <div>
+              <h2>Study Smart, Achieve More!</h2>
+              <p>With VindiEdu, your success is our priority.</p>
+            </div>
+          </aside>
+        </>
+      ) : (
+        <section className="vindi-edu-student-page-header">
+          <button type="button" onClick={() => setTab('dashboard')} className="vindi-edu-student-back-button">
+            <ArrowLeft aria-hidden="true" />
+            <span>Back to Dashboard</span>
+          </button>
+          <div className="vindi-edu-student-page-title">
+            <span className="vindi-edu-student-quick-link-icon" data-tone={activeQuickLink?.tone || 'purple'}>
+              <ActivePageIcon aria-hidden="true" />
+            </span>
+            <div>
+              <h1>{activeQuickLink?.label || 'Student section'}</h1>
+              <p>{activeQuickLink?.description}</p>
+            </div>
+          </div>
+        </section>
+      )}
 
       {tab === 'dashboard' && (
         <>

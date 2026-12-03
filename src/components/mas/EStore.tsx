@@ -9,7 +9,8 @@ import {
   ShoppingBag, Search, Filter, X, Plus, Minus, ShoppingCart,
   Star, ChevronLeft, ChevronRight, Loader2, Package, Tag,
   Truck, Shield, ArrowLeft, Check, Heart, Grid3X3, List, Trash2, LogIn,
-  Share2, Copy, ExternalLink, Link2
+  Share2, Copy, ExternalLink, Link2, Home, LayoutGrid, ClipboardList,
+  UserRound, Settings, Store, LogOut, ArrowRight, Sparkles
 } from 'lucide-react';
 import { toast } from '@/components/ui/use-toast';
 import { getSiteOrigin } from '@/lib/site';
@@ -45,7 +46,7 @@ interface Collection {
 const EStore: React.FC = () => {
 
   const { setCurrentView, setShowAuthModal } = useAppContext();
-  const { isAuthenticated } = useAuth();
+  const { isAuthenticated, signOut } = useAuth();
   const { branding } = useBrandingSettings();
   const { cart, addToCart, removeFromCart, updateQuantity, cartCount, cartTotal, clearCart } = useCart();
   const { productHandle } = useParams<{ productHandle?: string }>();
@@ -70,6 +71,9 @@ const EStore: React.FC = () => {
   const [imageZoomPos, setImageZoomPos] = useState({ x: 0, y: 0 });
   const [showShareModal, setShowShareModal] = useState(false);
   const [shareProduct, setShareProduct] = useState<Product | null>(null);
+  const [activeMarketplaceTab, setActiveMarketplaceTab] = useState<'home' | 'wishlist'>('home');
+  const [wishlistIds, setWishlistIds] = useState<Set<string>>(() => new Set());
+  const [showAllCategories, setShowAllCategories] = useState(false);
   const variantSizes = [...new Set((selectedProduct?.variants || []).map((variant: any) => String(variant.option1 || '').trim()).filter(Boolean))];
   const variantColors = [...new Set((selectedProduct?.variants || []).map((variant: any) => String(variant.option2 || '').trim()).filter(Boolean))];
   const sizes = variantSizes.length > 0
@@ -172,6 +176,38 @@ const EStore: React.FC = () => {
   const visibleProducts = filteredProducts.filter(product =>
     (!selectedStoreCategory || product.store?.category === selectedStoreCategory)
     && (!selectedStoreCountry || product.store?.country === selectedStoreCountry));
+  const marketplaceProducts = activeMarketplaceTab === 'wishlist'
+    ? visibleProducts.filter(product => wishlistIds.has(product.id))
+    : visibleProducts;
+  const heroProduct = products.find(product => product.images?.[0]);
+
+  const toggleWishlist = (productId: string) => {
+    setWishlistIds(current => {
+      const next = new Set(current);
+      if (next.has(productId)) next.delete(productId);
+      else next.add(productId);
+      return next;
+    });
+  };
+
+  const handleQuickAdd = (event: React.MouseEvent, product: Product) => {
+    event.stopPropagation();
+    if (product.has_variants) {
+      void openProduct(product);
+      return;
+    }
+    addToCart({
+      product_id: product.id,
+      name: product.name,
+      sku: product.sku || product.handle,
+      price: product.price,
+      image: product.images?.[0],
+      currency: normalizeCurrencyCode(product.metadata?.currency || product.store?.currency),
+      store_id: product.store_id,
+      store_name: product.store?.name,
+    }, 1);
+    toast({ title: 'Added to cart', description: `${product.name} added to your cart.` });
+  };
 
   const openProduct = useCallback(async (product: Product) => {
     const p = { ...product };
@@ -270,7 +306,7 @@ const EStore: React.FC = () => {
     return (
       <div className="min-h-screen bg-gray-950 pt-20 pb-12">
         <div className="max-w-7xl mx-auto px-4 sm:px-6">
-          <button onClick={() => { setSelectedProduct(null); navigate('/'); }} className="flex items-center gap-2 text-sm text-gray-400 hover:text-white mb-6 transition-colors group">
+          <button onClick={() => { setCurrentView('estore'); navigate('/'); }} className="flex items-center gap-2 text-sm text-gray-400 hover:text-white mb-6 transition-colors group">
             <ArrowLeft className="w-4 h-4 group-hover:-translate-x-1 transition-transform" /> Back to Store
           </button>
           <div className="grid lg:grid-cols-2 gap-10">
@@ -467,178 +503,337 @@ const EStore: React.FC = () => {
   }
 
   // Store Listing View
-  return (
+  const scrollToCategories = () => {
+    setActiveMarketplaceTab('home');
+    document.getElementById('marketplace-categories')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+  };
+  const goToHome = () => {
+    setActiveMarketplaceTab('home');
+    setSelectedStoreCategory('');
+    setSelectedStoreCountry('');
+  };
+  const navItems = [
+    { label: 'Home', icon: Home, action: goToHome, active: activeMarketplaceTab === 'home' },
+    { label: 'Categories', icon: LayoutGrid, action: scrollToCategories, active: false },
+    { label: 'Wishlist', icon: Heart, action: () => setActiveMarketplaceTab('wishlist'), active: activeMarketplaceTab === 'wishlist', count: wishlistIds.size },
+  ];
+  const topCategories = showAllCategories ? STORE_CATEGORIES : STORE_CATEGORIES.slice(0, 5);
 
-    <div className="min-h-screen bg-gray-950 pt-16 pb-12">
-      {/* Hero */}
-      <div className="relative overflow-hidden">
-        <div className="absolute inset-0">
-          <div className="absolute top-0 left-1/4 w-[600px] h-[300px] bg-purple-500/8 rounded-full blur-[150px]" />
-          <div className="absolute bottom-0 right-1/4 w-[500px] h-[250px] bg-indigo-500/8 rounded-full blur-[120px]" />
+  return (
+    <div className="min-h-screen bg-slate-50 pb-24 pt-16 font-sans text-slate-900 lg:pb-0">
+      <aside className="fixed bottom-0 left-0 top-16 z-40 hidden w-56 flex-col border-r border-slate-200 bg-white px-4 py-5 lg:flex">
+        <button type="button" onClick={goToHome} className="mb-9 flex items-center gap-3 px-2 text-left">
+          <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-indigo-600 text-white shadow-lg shadow-indigo-200"><ShoppingBag className="h-5 w-5" /></span>
+          <span className="min-w-0">
+            <span className="block truncate text-base font-bold text-slate-900">{branding.appName}</span>
+            <span className="block text-xs text-slate-500">Marketplace</span>
+          </span>
+        </button>
+
+        <nav className="space-y-1" aria-label="Marketplace navigation">
+          {navItems.map(({ label, icon: Icon, action, active, count }) => (
+            <button key={label} type="button" onClick={action} aria-current={active ? 'page' : undefined}
+              className={`flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-medium transition-colors ${
+                active ? 'bg-indigo-50 text-indigo-700' : 'text-slate-600 hover:bg-slate-50 hover:text-slate-900'
+              }`}>
+              <Icon className="h-[18px] w-[18px]" />
+              <span>{label}</span>
+              {count ? <span className="ml-auto rounded-full bg-indigo-100 px-2 py-0.5 text-xs text-indigo-700">{count}</span> : null}
+            </button>
+          ))}
+          <button type="button" onClick={() => setCurrentView('my-orders')} className="flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-medium text-slate-600 transition-colors hover:bg-slate-50 hover:text-slate-900">
+            <ClipboardList className="h-[18px] w-[18px]" /><span>Orders</span>
+          </button>
+          {isAuthenticated && (
+            <button type="button" onClick={() => setCurrentView('store-office')} className="flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-medium text-slate-600 transition-colors hover:bg-slate-50 hover:text-slate-900">
+              <Store className="h-[18px] w-[18px]" /><span>My Store</span>
+            </button>
+          )}
+        </nav>
+
+        <div className="mt-auto border-t border-slate-100 pt-4">
+          {isAuthenticated ? (
+            <>
+              <button type="button" onClick={() => setCurrentView('account-settings')} className="flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-medium text-slate-600 hover:bg-slate-50 hover:text-slate-900">
+                <Settings className="h-[18px] w-[18px]" /><span>Settings</span>
+              </button>
+              <button type="button" onClick={() => { void signOut(); }} className="flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-medium text-slate-600 hover:bg-slate-50 hover:text-rose-600">
+                <LogOut className="h-[18px] w-[18px]" /><span>Log out</span>
+              </button>
+            </>
+          ) : (
+            <button type="button" onClick={() => setShowAuthModal(true)} className="flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-semibold text-indigo-700 hover:bg-indigo-50">
+              <UserRound className="h-[18px] w-[18px]" /><span>Sign in</span>
+            </button>
+          )}
         </div>
-        <div className="relative max-w-7xl mx-auto px-4 sm:px-6 pt-10 pb-6">
-          <div className="flex items-center justify-between mb-6">
-            <div>
-              <div className="flex items-center gap-3 mb-3">
-                <div className="flex items-center gap-2 px-3 py-1.5 rounded-full bg-purple-500/15 border border-purple-500/30">
-                  <ShoppingBag className="w-4 h-4 text-purple-400" />
-                  <span className="text-sm font-bold text-purple-400 tracking-wide">GLOBAL MARKETPLACE</span>
-                </div>
+      </aside>
+
+      <div className="lg:pl-56">
+        <header className="sticky top-16 z-30 border-b border-slate-200/80 bg-white/95 backdrop-blur">
+          <div className="mx-auto flex h-[68px] max-w-[1440px] items-center gap-3 px-4 sm:px-6 lg:px-8">
+            <div className="flex min-w-0 flex-1 items-center gap-3">
+              <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-indigo-600 text-white lg:hidden"><ShoppingBag className="h-4 w-4" /></span>
+              <div className="relative w-full max-w-2xl">
+                <Search className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+                <input type="search" value={searchQuery} onChange={event => setSearchQuery(event.target.value)}
+                  placeholder="Search for products..." aria-label="Search marketplace products"
+                  className="h-11 w-full rounded-xl border border-slate-200 bg-slate-50 pl-10 pr-4 text-sm text-slate-900 outline-none transition focus:border-indigo-400 focus:bg-white focus:ring-4 focus:ring-indigo-100" />
               </div>
-              <h1 className="text-3xl sm:text-4xl lg:text-5xl font-bold text-white mb-2">Market Products</h1>
-              <p className="text-gray-400 max-w-2xl">Discover products from different sellers across multiple countries, including both digital and physical items for every type of customer.</p>
             </div>
-            <button onClick={() => setShowCart(!showCart)} className="relative flex items-center gap-2 px-5 py-3 rounded-xl bg-purple-500/15 border border-purple-500/30 text-purple-400 font-semibold hover:bg-purple-500/25 transition-colors">
-              <ShoppingCart className="w-5 h-5" />
-              <span className="hidden sm:inline">Cart</span>
-              {cartCount > 0 && (
-                <span className="absolute -top-2 -right-2 w-6 h-6 rounded-full bg-purple-500 text-white text-xs font-bold flex items-center justify-center">{cartCount}</span>
-              )}
+            <button type="button" onClick={() => setShowCart(true)} aria-label={`Open shopping cart, ${cartCount} items`}
+              className="relative flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-slate-200 bg-white text-slate-700 transition hover:border-indigo-200 hover:bg-indigo-50 hover:text-indigo-700">
+              <ShoppingCart className="h-[18px] w-[18px]" />
+              {cartCount > 0 && <span className="absolute -right-1.5 -top-1.5 flex h-5 min-w-5 items-center justify-center rounded-full bg-indigo-600 px-1 text-[10px] font-bold text-white">{cartCount}</span>}
+            </button>
+            <button type="button" onClick={() => isAuthenticated ? setCurrentView('account-settings') : setShowAuthModal(true)}
+              className="hidden h-10 items-center gap-2 rounded-xl px-2 text-sm font-medium text-slate-600 transition hover:bg-slate-50 sm:flex">
+              <span className="flex h-8 w-8 items-center justify-center rounded-full bg-indigo-100 text-indigo-700"><UserRound className="h-4 w-4" /></span>
+              <span>{isAuthenticated ? 'My account' : 'Sign in'}</span>
             </button>
           </div>
+        </header>
+
+        <div className="mx-auto max-w-[1440px] space-y-7 px-4 py-5 sm:px-6 sm:py-7 lg:px-8">
+          <section className="grid gap-5 lg:grid-cols-[minmax(0,1.8fr)_minmax(300px,0.9fr)]">
+            <div className="relative flex min-h-[220px] overflow-hidden rounded-2xl bg-gradient-to-br from-slate-950 via-indigo-950 to-indigo-800 p-6 text-white shadow-xl shadow-indigo-100 sm:min-h-[250px] sm:p-8">
+              <div className="absolute -right-12 -top-24 h-64 w-64 rounded-full border border-white/10" />
+              <div className="absolute -right-2 -top-14 h-48 w-48 rounded-full border border-white/10" />
+              <div className="relative z-10 flex w-full items-center">
+                <div className="max-w-[56%] sm:max-w-[52%]">
+                  <span className="inline-flex items-center gap-1.5 rounded-full border border-white/20 bg-white/10 px-2.5 py-1 text-[10px] font-semibold uppercase tracking-[0.16em] text-indigo-100">
+                    <Sparkles className="h-3 w-3" /> Discover something new
+                  </span>
+                  <h1 className="mt-4 text-2xl font-bold leading-tight sm:text-4xl">Find your next favourite</h1>
+                  <p className="mt-2 max-w-sm text-xs leading-relaxed text-indigo-100/80 sm:text-sm">Shop unique finds from independent sellers across the VindiStream marketplace.</p>
+                  <button type="button" onClick={() => document.getElementById('marketplace-products')?.scrollIntoView({ behavior: 'smooth' })}
+                    className="mt-5 inline-flex items-center gap-2 rounded-lg bg-white px-4 py-2.5 text-xs font-bold text-indigo-950 shadow-lg transition hover:bg-indigo-50 sm:text-sm">
+                    Explore products <ArrowRight className="h-4 w-4" />
+                  </button>
+                </div>
+                {heroProduct?.images?.[0] ? (
+                  <div className="absolute bottom-3 right-2 flex h-[82%] w-[47%] items-center justify-center sm:right-6 sm:w-[42%]">
+                    <div className="absolute right-0 top-4 h-32 w-32 rounded-full bg-indigo-400/20 blur-2xl sm:h-48 sm:w-48" />
+                    <img src={heroProduct.images[0]} alt={heroProduct.name} className="relative z-10 max-h-full max-w-full object-contain drop-shadow-2xl" />
+                    {products.find(product => product.id !== heroProduct.id && product.images?.[0])?.images?.[0] && (
+                      <img src={products.find(product => product.id !== heroProduct.id && product.images?.[0])?.images?.[0]}
+                        alt="" aria-hidden="true" className="absolute bottom-1 right-0 z-0 hidden h-20 w-20 rounded-2xl border border-white/20 bg-white/10 object-contain p-2 opacity-80 sm:block" />
+                    )}
+                  </div>
+                ) : (
+                  <div className="absolute bottom-5 right-5 flex h-32 w-32 items-center justify-center rounded-full bg-white/10 text-white/80 sm:right-10 sm:h-44 sm:w-44">
+                    <ShoppingBag className="h-16 w-16 sm:h-20 sm:w-20" />
+                  </div>
+                )}
+              </div>
+            </div>
+
+            <section id="marketplace-categories" className="scroll-mt-24 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm sm:p-5">
+              <div className="mb-3 flex items-center justify-between gap-3">
+                <div>
+                  <h2 className="text-sm font-bold text-slate-900 sm:text-base">Top Categories</h2>
+                  <p className="mt-0.5 text-xs text-slate-500">Browse by what you need</p>
+                </div>
+                <button type="button" onClick={() => setShowAllCategories(value => !value)} className="shrink-0 text-xs font-semibold text-indigo-700 hover:text-indigo-900">
+                  {showAllCategories ? 'Show less' : 'View all'}
+                </button>
+              </div>
+              <div className="grid grid-cols-2 gap-2">
+                {topCategories.map(category => {
+                  const categoryCount = products.filter(product => product.store?.category === category.value).length;
+                  return (
+                    <button key={category.value} type="button" onClick={() => { setActiveMarketplaceTab('home'); setSelectedStoreCategory(category.value); }}
+                      aria-pressed={selectedStoreCategory === category.value}
+                      className={`flex min-w-0 items-center gap-2 rounded-xl border px-2.5 py-2 text-left transition ${
+                        selectedStoreCategory === category.value ? 'border-indigo-200 bg-indigo-50' : 'border-slate-100 bg-slate-50/80 hover:border-indigo-100 hover:bg-indigo-50/60'
+                      }`}>
+                      <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-white text-base shadow-sm" aria-hidden="true">{category.icon}</span>
+                      <span className="min-w-0">
+                        <span className="block truncate text-[11px] font-semibold text-slate-800">{category.label}</span>
+                        <span className="block text-[10px] text-slate-500">{categoryCount} {categoryCount === 1 ? 'product' : 'products'}</span>
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+            </section>
+          </section>
+
+          {collections.length > 0 && (
+            <section className="flex gap-2 overflow-x-auto pb-1" aria-label="Product collections">
+              <button type="button" onClick={() => setSelectedCollection('all-products')}
+                className={`shrink-0 rounded-full border px-3.5 py-2 text-xs font-semibold transition ${
+                  selectedCollection === 'all-products' ? 'border-indigo-600 bg-indigo-600 text-white' : 'border-slate-200 bg-white text-slate-600 hover:border-indigo-200'
+                }`}>All products</button>
+              {collections.map(collection => (
+                <button key={collection.id} type="button" onClick={() => setSelectedCollection(collection.handle)}
+                  className={`shrink-0 rounded-full border px-3.5 py-2 text-xs font-semibold transition ${
+                    selectedCollection === collection.handle ? 'border-indigo-600 bg-indigo-600 text-white' : 'border-slate-200 bg-white text-slate-600 hover:border-indigo-200'
+                  }`}>{collection.title}</button>
+              ))}
+            </section>
+          )}
+
+          <section id="marketplace-products" className="scroll-mt-24">
+            <div className="mb-4 flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
+              <div>
+                <div className="flex items-center gap-2">
+                  <h2 className="text-lg font-bold text-slate-900 sm:text-xl">{activeMarketplaceTab === 'wishlist' ? 'Your Wishlist' : 'Marketplace Picks'}</h2>
+                  {selectedStoreCategory && (
+                    <button type="button" onClick={() => setSelectedStoreCategory('')} className="rounded-full bg-indigo-50 px-2.5 py-1 text-[10px] font-semibold text-indigo-700">
+                      {STORE_CATEGORIES.find(category => category.value === selectedStoreCategory)?.label} <X className="ml-1 inline h-3 w-3" />
+                    </button>
+                  )}
+                </div>
+                <p className="mt-0.5 text-xs text-slate-500">{marketplaceProducts.length} {marketplaceProducts.length === 1 ? 'product' : 'products'} to explore</p>
+              </div>
+              <select value={selectedStoreCountry} onChange={event => setSelectedStoreCountry(event.target.value)} aria-label="Filter products by country"
+                className="w-full rounded-lg border border-slate-200 bg-white px-2.5 py-2 text-xs text-slate-700 outline-none focus:border-indigo-400 sm:w-auto sm:max-w-44">
+                <option value="">All countries</option>
+                {STORE_COUNTRIES.map(country => <option key={country} value={country}>{country}</option>)}
+              </select>
+            </div>
+
+            {loading ? (
+              <div className="flex items-center justify-center rounded-2xl border border-slate-200 bg-white py-24"><Loader2 className="h-9 w-9 animate-spin text-indigo-600" /></div>
+            ) : marketplaceProducts.length === 0 ? (
+              <div className="rounded-2xl border border-slate-200 bg-white px-5 py-16 text-center">
+                <ShoppingBag className="mx-auto mb-3 h-12 w-12 text-slate-300" />
+                <h3 className="text-base font-bold text-slate-900">{activeMarketplaceTab === 'wishlist' ? 'Your wishlist is empty' : 'No products found'}</h3>
+                <p className="mx-auto mt-1 max-w-sm text-sm text-slate-500">
+                  {activeMarketplaceTab === 'wishlist' ? 'Save products with the heart button and they will show up here.' : 'Try a different search, collection, country, or category.'}
+                </p>
+                {activeMarketplaceTab === 'wishlist' && (
+                  <button type="button" onClick={goToHome} className="mt-4 rounded-lg bg-indigo-600 px-4 py-2 text-sm font-semibold text-white hover:bg-indigo-700">Browse products</button>
+                )}
+              </div>
+            ) : (
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 sm:gap-4 lg:grid-cols-3 xl:grid-cols-4 2xl:grid-cols-5">
+                {marketplaceProducts.map(product => {
+                  const category = STORE_CATEGORIES.find(item => item.value === product.store?.category);
+                  const isWishlisted = wishlistIds.has(product.id);
+                  return (
+                    <article key={product.id} onClick={() => void openProduct(product)}
+                      className="group relative flex cursor-pointer items-center gap-3 rounded-2xl border border-slate-200 bg-white p-3 shadow-sm transition hover:-translate-y-0.5 hover:border-indigo-200 hover:shadow-md sm:block sm:overflow-hidden sm:p-0">
+                      <div className="relative h-20 w-20 shrink-0 overflow-hidden rounded-xl bg-slate-50 sm:h-auto sm:w-full sm:rounded-none sm:aspect-[1.25]">
+                        <img src={product.images?.[0] || '/placeholder.svg'} alt={product.name}
+                          className="h-full w-full object-contain p-2 transition-transform duration-300 group-hover:scale-105 sm:p-5" />
+                        {product.tags?.includes('featured') && (
+                          <span className="absolute left-2 top-2 hidden rounded-full bg-amber-100 px-2 py-1 text-[9px] font-bold uppercase tracking-wide text-amber-800 sm:inline-flex">Featured</span>
+                        )}
+                      </div>
+                      <div className="min-w-0 flex-1 sm:p-3.5 sm:pt-3">
+                        <div className="flex items-start justify-between gap-2">
+                          <div className="min-w-0">
+                            <p className="truncate text-sm font-semibold text-slate-900 transition group-hover:text-indigo-700">{product.name}</p>
+                            <p className="mt-0.5 truncate text-[11px] text-slate-500">{product.store?.name || product.product_type}</p>
+                          </div>
+                          <button type="button" onClick={event => { event.stopPropagation(); toggleWishlist(product.id); }}
+                            aria-label={isWishlisted ? `Remove ${product.name} from wishlist` : `Add ${product.name} to wishlist`}
+                            aria-pressed={isWishlisted}
+                            className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-full transition sm:absolute sm:right-2.5 sm:top-2.5 ${
+                              isWishlisted ? 'bg-rose-50 text-rose-600' : 'bg-slate-50 text-slate-400 hover:bg-rose-50 hover:text-rose-500 sm:bg-white/90'
+                            }`}>
+                            <Heart className={`h-4 w-4 ${isWishlisted ? 'fill-current' : ''}`} />
+                          </button>
+                        </div>
+                        <div className="mt-2 flex items-center justify-between gap-2">
+                          <span className="truncate text-sm font-bold text-slate-900">{formatMinorUnits(product.price, product.metadata?.currency || product.store?.currency)}</span>
+                          {product.has_variants && <span className="hidden text-[10px] text-slate-500 sm:inline">Options available</span>}
+                        </div>
+                        <div className="mt-2 flex items-center justify-between gap-2">
+                          {category ? (
+                            <span className="truncate text-[10px] text-slate-500">{category.icon} {category.label}</span>
+                          ) : (
+                            <span className="truncate text-[10px] text-slate-500">{product.product_type}</span>
+                          )}
+                          <button type="button" onClick={event => handleQuickAdd(event, product)} aria-label={`Add ${product.name} to cart`}
+                            className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-indigo-50 text-indigo-700 transition hover:bg-indigo-600 hover:text-white">
+                            <ShoppingCart className="h-4 w-4" />
+                          </button>
+                        </div>
+                      </div>
+                    </article>
+                  );
+                })}
+              </div>
+            )}
+          </section>
         </div>
       </div>
 
-      <div className="max-w-7xl mx-auto px-4 sm:px-6">
-        {showCart && (
-          <div className="fixed inset-0 z-50 flex justify-end">
-            <div className="absolute inset-0 bg-black/60" onClick={() => setShowCart(false)} />
-            <div className="relative w-full max-w-md bg-gray-900 border-l border-gray-800 shadow-2xl flex flex-col">
-              <div className="flex items-center justify-between px-6 py-4 border-b border-gray-800">
-                <h3 className="text-lg font-bold text-white flex items-center gap-2"><ShoppingCart className="w-5 h-5 text-purple-400" /> Cart ({cartCount})</h3>
-                <button onClick={() => setShowCart(false)} className="p-2 text-gray-400 hover:text-white"><X className="w-5 h-5" /></button>
-              </div>
-              <div className="flex-1 overflow-y-auto p-6 space-y-4">
-                {cart.length === 0 ? (
-                  <div className="text-center py-12">
-                    <ShoppingBag className="w-12 h-12 text-gray-600 mx-auto mb-3" />
-                    <p className="text-gray-400">Your cart is empty</p>
-                  </div>
-                ) : cart.map((item, i) => (
-                  <div key={i} className="flex gap-4 p-3 rounded-xl bg-gray-800/50 border border-gray-700/50">
-                    {item.image && <img src={item.image} alt={item.name} className="w-16 h-16 rounded-lg object-cover bg-gray-800" />}
-                    <div className="flex-1 min-w-0">
-                      <h4 className="text-sm font-semibold text-white truncate">{item.name}</h4>
-                      {item.variant_title && <p className="text-xs text-gray-500">{item.variant_title}</p>}
-                      <p className="text-sm font-bold text-purple-400 mt-1">{formatMinorUnits(item.price, item.currency)}</p>
-                      <div className="flex items-center gap-2 mt-2">
-                        <button onClick={() => updateQuantity(item.product_id, item.variant_id, item.quantity - 1)} className="w-6 h-6 rounded bg-gray-700 flex items-center justify-center text-white hover:bg-gray-600"><Minus className="w-3 h-3" /></button>
-                        <span className="text-sm text-white font-medium">{item.quantity}</span>
-                        <button onClick={() => updateQuantity(item.product_id, item.variant_id, item.quantity + 1)} className="w-6 h-6 rounded bg-gray-700 flex items-center justify-center text-white hover:bg-gray-600"><Plus className="w-3 h-3" /></button>
-                        <button onClick={() => removeFromCart(item.product_id, item.variant_id)} className="ml-auto p-1 text-red-400 hover:text-red-300"><Trash2 className="w-4 h-4" /></button>
-                      </div>
+      {showCart && (
+        <div className="fixed inset-0 z-50 flex justify-end">
+          <button type="button" aria-label="Close cart" className="absolute inset-0 bg-slate-950/40" onClick={() => setShowCart(false)} />
+          <aside className="relative flex w-full max-w-md flex-col border-l border-slate-200 bg-white shadow-2xl">
+            <div className="flex items-center justify-between border-b border-slate-100 px-5 py-4">
+              <h3 className="flex items-center gap-2 text-lg font-bold text-slate-900"><ShoppingCart className="h-5 w-5 text-indigo-600" /> Cart ({cartCount})</h3>
+              <button type="button" aria-label="Close cart" onClick={() => setShowCart(false)} className="rounded-lg p-2 text-slate-500 hover:bg-slate-100 hover:text-slate-900"><X className="h-5 w-5" /></button>
+            </div>
+            <div className="flex-1 space-y-3 overflow-y-auto p-5">
+              {cart.length === 0 ? (
+                <div className="py-12 text-center">
+                  <ShoppingBag className="mx-auto mb-3 h-12 w-12 text-slate-300" />
+                  <p className="text-sm text-slate-500">Your cart is empty</p>
+                </div>
+              ) : cart.map((item, index) => (
+                <div key={`${item.product_id}-${item.variant_id || index}`} className="flex gap-3 rounded-xl border border-slate-100 p-3">
+                  {item.image && <img src={item.image} alt={item.name} className="h-16 w-16 rounded-lg bg-slate-50 object-contain p-1" />}
+                  <div className="min-w-0 flex-1">
+                    <h4 className="truncate text-sm font-semibold text-slate-900">{item.name}</h4>
+                    {item.variant_title && <p className="text-xs text-slate-500">{item.variant_title}</p>}
+                    <p className="mt-1 text-sm font-bold text-indigo-700">{formatMinorUnits(item.price, item.currency)}</p>
+                    <div className="mt-2 flex items-center gap-2">
+                      <button type="button" aria-label={`Decrease ${item.name} quantity`} onClick={() => updateQuantity(item.product_id, item.variant_id, item.quantity - 1)} className="flex h-6 w-6 items-center justify-center rounded bg-slate-100 text-slate-700 hover:bg-slate-200"><Minus className="h-3 w-3" /></button>
+                      <span className="text-sm font-medium text-slate-800">{item.quantity}</span>
+                      <button type="button" aria-label={`Increase ${item.name} quantity`} onClick={() => updateQuantity(item.product_id, item.variant_id, item.quantity + 1)} className="flex h-6 w-6 items-center justify-center rounded bg-slate-100 text-slate-700 hover:bg-slate-200"><Plus className="h-3 w-3" /></button>
+                      <button type="button" aria-label={`Remove ${item.name} from cart`} onClick={() => removeFromCart(item.product_id, item.variant_id)} className="ml-auto p-1 text-rose-500 hover:text-rose-700"><Trash2 className="h-4 w-4" /></button>
                     </div>
                   </div>
-                ))}
-              </div>
-              {cart.length > 0 && (
-                <div className="px-6 py-4 border-t border-gray-800 space-y-3">
-                  <div className="flex justify-between text-sm"><span className="text-gray-400">Subtotal</span><span className="text-white font-bold">{formatMinorUnits(cartTotal, cart[0]?.currency)}</span></div>
-                  <div className="flex justify-between text-sm"><span className="text-gray-400">Delivery</span><span className="text-emerald-400 font-medium">Free</span></div>
-                  {isAuthenticated ? (
-                    <button onClick={() => { setShowCart(false); setCurrentView('checkout' as any); }}
-                      className="w-full py-3 rounded-xl bg-gradient-to-r from-purple-500 to-indigo-600 text-white font-bold hover:shadow-lg hover:shadow-purple-500/25 transition-all">
-                      Checkout - {formatMinorUnits(cartTotal, cart[0]?.currency)}
-                    </button>
-                  ) : (
-                    <button onClick={() => { setShowCart(false); setShowAuthModal(true); toast({ title: 'Sign in required', description: 'Please sign in to proceed to checkout.' }); }}
-                      className="w-full py-3 rounded-xl bg-gradient-to-r from-purple-500 to-indigo-600 text-white font-bold hover:shadow-lg hover:shadow-purple-500/25 transition-all flex items-center justify-center gap-2">
-                      <LogIn className="w-4 h-4" /> Sign In to Checkout
-                    </button>
-                  )}
-                  <button onClick={clearCart} className="w-full py-2 text-sm text-gray-400 hover:text-red-400 transition-colors">Clear Cart</button>
                 </div>
-              )}
+              ))}
             </div>
-          </div>
-        )}
+            {cart.length > 0 && (
+              <div className="space-y-3 border-t border-slate-100 px-5 py-4">
+                <div className="flex justify-between text-sm"><span className="text-slate-500">Subtotal</span><span className="font-bold text-slate-900">{formatMinorUnits(cartTotal, cart[0]?.currency)}</span></div>
+                <div className="flex justify-between text-sm"><span className="text-slate-500">Delivery</span><span className="font-medium text-emerald-700">Free</span></div>
+                {isAuthenticated ? (
+                  <button type="button" onClick={() => { setShowCart(false); setCurrentView('checkout' as any); }}
+                    className="w-full rounded-xl bg-indigo-600 py-3 font-bold text-white transition hover:bg-indigo-700">
+                    Checkout · {formatMinorUnits(cartTotal, cart[0]?.currency)}
+                  </button>
+                ) : (
+                  <button type="button" onClick={() => { setShowCart(false); setShowAuthModal(true); toast({ title: 'Sign in required', description: 'Please sign in to proceed to checkout.' }); }}
+                    className="flex w-full items-center justify-center gap-2 rounded-xl bg-indigo-600 py-3 font-bold text-white transition hover:bg-indigo-700">
+                    <LogIn className="h-4 w-4" /> Sign in to checkout
+                  </button>
+                )}
+                <button type="button" onClick={clearCart} className="w-full py-2 text-sm text-slate-500 transition hover:text-rose-600">Clear cart</button>
+              </div>
+            )}
+          </aside>
+        </div>
+      )}
 
-
-        {/* Collections */}
-        <div className="flex flex-wrap gap-2 mb-6">
-          {collections.map(col => (
-            <button key={col.id} onClick={() => setSelectedCollection(col.handle)}
-              className={`px-4 py-2 rounded-xl text-sm font-medium transition-all ${
-                selectedCollection === col.handle ? 'bg-purple-500/15 text-purple-400 border border-purple-500/30' : 'bg-gray-900/60 text-gray-400 border border-gray-800/50 hover:text-white hover:border-gray-700'
-              }`}>{col.title}</button>
+      <nav className="fixed inset-x-0 bottom-0 z-40 border-t border-slate-200 bg-white/95 px-2 pb-[max(env(safe-area-inset-bottom),0.5rem)] pt-2 shadow-[0_-8px_24px_rgba(15,23,42,0.06)] backdrop-blur lg:hidden" aria-label="Marketplace mobile navigation">
+        <div className="mx-auto grid max-w-lg grid-cols-5">
+          {[
+            { label: 'Home', icon: Home, action: goToHome, active: activeMarketplaceTab === 'home' },
+            { label: 'Categories', icon: LayoutGrid, action: scrollToCategories, active: false },
+            { label: 'Wishlist', icon: Heart, action: () => setActiveMarketplaceTab('wishlist'), active: activeMarketplaceTab === 'wishlist' },
+            { label: 'Orders', icon: ClipboardList, action: () => setCurrentView('my-orders'), active: false },
+            { label: 'Profile', icon: UserRound, action: () => isAuthenticated ? setCurrentView('account-settings') : setShowAuthModal(true), active: false },
+          ].map(({ label, icon: Icon, action, active }) => (
+            <button key={label} type="button" onClick={action} aria-current={active ? 'page' : undefined}
+              className={`flex flex-col items-center gap-1 rounded-lg py-1.5 text-[10px] font-medium transition-colors ${
+                active ? 'text-indigo-700' : 'text-slate-500 hover:text-indigo-700'
+              }`}>
+              <Icon className="h-[18px] w-[18px]" />
+              <span>{label}</span>
+            </button>
           ))}
         </div>
-
-        {/* Search */}
-        <div className="grid sm:grid-cols-2 lg:grid-cols-[minmax(0,1fr)_200px_200px] gap-3 mb-6">
-          <div className="relative">
-            <Search className="absolute left-4 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-500" />
-            <input type="text" value={searchQuery} onChange={e => setSearchQuery(e.target.value)}
-              placeholder="Search products, stores, or countries..." className="w-full pl-11 pr-4 py-3 rounded-xl bg-gray-900/80 border border-gray-800/50 text-white text-sm placeholder-gray-500 focus:outline-none focus:border-purple-500/50" />
-          </div>
-          <select value={selectedStoreCategory} onChange={e => setSelectedStoreCategory(e.target.value)} aria-label="Filter by store category"
-            className="px-3 py-3 rounded-xl bg-gray-900/80 border border-gray-800/50 text-white text-sm">
-            <option value="">All store categories</option>
-            {STORE_CATEGORIES.map(category => <option key={category.value} value={category.value}>{category.label}</option>)}
-          </select>
-          <select value={selectedStoreCountry} onChange={e => setSelectedStoreCountry(e.target.value)} aria-label="Filter by store country"
-            className="px-3 py-3 rounded-xl bg-gray-900/80 border border-gray-800/50 text-white text-sm">
-            <option value="">All countries</option>
-            {STORE_COUNTRIES.map(country => <option key={country} value={country}>{country}</option>)}
-          </select>
-        </div>
-
-        {/* Products Grid */}
-        {loading ? (
-          <div className="flex items-center justify-center py-24"><Loader2 className="w-10 h-10 text-purple-400 animate-spin" /></div>
-        ) : visibleProducts.length === 0 ? (
-          <div className="text-center py-20">
-            <ShoppingBag className="w-16 h-16 text-gray-600 mx-auto mb-4" />
-            <h3 className="text-xl font-bold text-white mb-2">No Products Found</h3>
-            <p className="text-gray-400">Try a different search or category.</p>
-          </div>
-        ) : (
-          <div className="grid sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-6">
-            {visibleProducts.map(product => (
-              <div key={product.id} onClick={() => openProduct(product)}
-                className="group cursor-pointer rounded-2xl overflow-hidden bg-gray-900/80 border border-gray-800/50 hover:border-purple-500/30 transition-all duration-300 hover:-translate-y-1 hover:shadow-xl hover:shadow-purple-500/10">
-                <div className="relative aspect-square bg-gray-800/50 overflow-hidden">
-                  <img src={product.images?.[0] || '/placeholder.svg'} alt={product.name}
-                    className="w-full h-full object-contain p-6 group-hover:scale-110 transition-transform duration-500" />
-                  <div className="absolute top-3 left-3">
-                    <span className="px-2.5 py-1 rounded-lg text-[10px] font-bold bg-purple-500/20 text-purple-400 border border-purple-500/30 backdrop-blur-sm">
-                      {product.product_type}
-                    </span>
-                  </div>
-                  {product.tags?.includes('featured') && (
-                    <div className="absolute top-3 right-3">
-                      <span className="px-2 py-1 rounded-lg text-[10px] font-bold bg-amber-500/20 text-amber-400 border border-amber-500/30 backdrop-blur-sm">FEATURED</span>
-                    </div>
-                  )}
-                  <div className="absolute bottom-3 right-3">
-                    <span className="px-2 py-1 rounded-lg text-xs font-bold bg-emerald-500/20 text-emerald-400 border border-emerald-500/30 backdrop-blur-sm flex items-center gap-1">
-                      <Truck className="w-3 h-3" /> Free Delivery
-                    </span>
-                  </div>
-                </div>
-                <div className="p-4">
-                  <h3 className="text-sm font-bold text-white group-hover:text-purple-400 transition-colors truncate">{product.name}</h3>
-                  {!product.has_variants && Number(product.inventory_qty) === 0 && (
-                    <p className="mt-1 text-xs font-medium text-amber-300">Out of stock — available to order</p>
-                  )}
-                  <p className="text-xs text-gray-500 mt-1 line-clamp-2">{product.description}</p>
-                  <div className="flex items-center justify-between mt-3">
-                    <span className="text-lg font-bold text-purple-400">{formatMinorUnits(product.price, product.metadata?.currency || product.store?.currency)}</span>
-                    {product.has_variants && <span className="text-[10px] text-gray-500 bg-gray-800 px-2 py-0.5 rounded">Multiple sizes</span>}
-                  </div>
-                  {product.store && (
-                    <div className="mt-3 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-gray-400">
-                      <span className="font-medium text-gray-300">{product.store.name}</span>
-                      {product.store.category && <span>{STORE_CATEGORIES.find(category => category.value === product.store?.category)?.label || product.store.category}</span>}
-                      {product.store.country && <span>{product.store.country}</span>}
-                    </div>
-                  )}
-                </div>
-              </div>
-            ))}
-          </div>
-        )}
-      </div>
+      </nav>
     </div>
   );
 };

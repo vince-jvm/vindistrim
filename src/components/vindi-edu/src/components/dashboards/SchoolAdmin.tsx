@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { StatCard, Section, Pill } from '../widgets';
-import { Users, GraduationCap, BookOpen, Calendar, AlertCircle } from 'lucide-react';
+import { Users, GraduationCap, BookOpen, Calendar, AlertCircle, School } from 'lucide-react';
 import AnnouncementPanel from '../AnnouncementPanel';
 import InvitePanel from '../InvitePanel';
 import ClassCreationPanel from '../ClassCreationPanel';
@@ -11,6 +11,7 @@ import TeacherManagementPanel from '../TeacherManagementPanel';
 import { useAuth } from '../../contexts/AuthContext';
 import { supabase } from '../../lib/supabase';
 import { getClassGrade } from '../../lib/classUtils';
+import DashboardWelcome from './DashboardWelcome';
 
 export default function SchoolAdmin() {
   const { user, profile, school, loadSchoolForAdmin } = useAuth();
@@ -135,7 +136,13 @@ export default function SchoolAdmin() {
   if (!school) {
     if (profile?.role === 'admin' && profile?.school_name) {
       return (
-        <div className="space-y-6">
+        <div className="vindi-edu-dashboard space-y-6" data-role="school">
+          <DashboardWelcome
+            role="School"
+            name={profile?.school_name || 'Administrator'}
+            subtitle="Your school community and learning operations at a glance."
+            icon={School}
+          />
           <div className="p-6 bg-blue-50 border border-blue-200 rounded-xl">
             <div className="flex items-start gap-4">
               <AlertCircle className="text-blue-600 mt-1" size={24} />
@@ -152,7 +159,13 @@ export default function SchoolAdmin() {
     }
 
     return (
-      <div className="space-y-6">
+      <div className="vindi-edu-dashboard space-y-6" data-role="school">
+        <DashboardWelcome
+          role="School"
+          name={profile?.full_name?.trim().split(/\s+/)[0] || 'Administrator'}
+          subtitle="Set up your school to manage classes, teachers, and students."
+          icon={School}
+        />
         <div className="p-6 bg-blue-50 border border-blue-200 rounded-xl">
           <div className="flex items-start gap-4">
             <AlertCircle className="text-blue-600 mt-1" size={24} />
@@ -170,9 +183,15 @@ export default function SchoolAdmin() {
   }
 
   return (
-    <div className="space-y-6">
+    <div className="vindi-edu-dashboard space-y-6" data-role="school">
+      <DashboardWelcome
+        role="School"
+        name={school.name}
+        subtitle="Your school community and learning operations at a glance."
+        icon={School}
+      />
       <div className="px-6 space-y-6">
-        <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3 sm:gap-4">
+        <div className="grid grid-cols-2 xl:grid-cols-4 gap-3 sm:gap-4">
           <StatCard label="Total Students" value={stats.totalStudents.toString()} icon={Users} color="bg-blue-500" />
           <StatCard label="Teachers" value={stats.totalTeachers.toString()} icon={GraduationCap} color="bg-emerald-500" />
           <StatCard label="Classes" value={stats.totalClasses.toString()} icon={BookOpen} color="bg-purple-500" />

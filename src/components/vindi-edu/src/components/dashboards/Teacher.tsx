@@ -9,11 +9,12 @@ import StudentRegistrationPanel from '../StudentRegistrationPanel';
 import ClassRegisterPanel from '../ClassRegisterPanel';
 import ClassDetailDialog from '../ClassDetailDialog';
 import TeacherGradingInterface from '../TeacherGradingInterface';
-import { Users, ClipboardCheck, BookOpen, Sparkles, AlertCircle, Loader2, ChevronDown } from 'lucide-react';
+import { Users, ClipboardCheck, BookOpen, Sparkles, AlertCircle, Loader2, ChevronDown, GraduationCap } from 'lucide-react';
 import { useAuth } from '@vindi-edu/contexts/AuthContext';
 import { supabase } from '@vindi-edu/lib/supabase';
 import { classesAPI } from '@vindi-edu/services/schoolAPI';
 import { parseClassMetadata, getClassGrade, getClassSubjects, type ClassMetadata } from '../../lib/classUtils';
+import DashboardWelcome from './DashboardWelcome';
 
 type AttState = 'present' | 'absent' | 'late';
 
@@ -138,7 +139,13 @@ export default function Teacher() {
   };
 
   return (
-    <div className="space-y-6">
+    <div className="vindi-edu-dashboard space-y-6" data-role="teacher">
+      <DashboardWelcome
+        role="Teacher"
+        name={profile?.full_name?.trim().split(/\s+/)[0] || 'Teacher'}
+        subtitle="Your classes, students, and teaching tools are ready."
+        icon={GraduationCap}
+      />
       {selectedClassDetail && (
         <ClassDetailDialog
           classId={selectedClassDetail.id}
@@ -149,14 +156,14 @@ export default function Teacher() {
         />
       )}
 
-      <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3 sm:gap-4">
+      <div className="grid grid-cols-2 xl:grid-cols-4 gap-3 sm:gap-4">
         <StatCard label="My Classes" value={teacherStats.totalClasses.toString()} icon={BookOpen} color="bg-emerald-500" />
         <StatCard label="Total Students" value={teacherStats.totalStudents.toString()} icon={Users} color="bg-blue-500" />
         <StatCard label="Present Today" value={teacherStats.totalStudents > 0 ? `${teacherStats.presentToday}/${teacherStats.totalStudents}` : '0/0'} icon={ClipboardCheck} color="bg-amber-500" />
         <StatCard label="AI Generations" value={aiGenerationCount.toString()} icon={Sparkles} color="bg-purple-500" sub="From database" />
       </div>
 
-      <div className="flex flex-wrap gap-2 bg-white p-1.5 rounded-xl border border-gray-200 w-full sm:w-fit overflow-x-auto">
+      <div className="vindi-edu-dashboard-tabs flex flex-wrap gap-2 bg-white p-1.5 rounded-xl border border-gray-200 w-full sm:w-fit overflow-x-auto">
         {[['classes', 'My Classes'], ['attendance', 'Daily Register'], ['materials', 'Study Materials'], ['submissions', 'Submissions'], ['ai', 'AI Tools'], ['messages', 'Messages'], ['announcements', 'Announcements']].map(([k, l]) => (
           <button key={k} onClick={() => setTab(k as any)} className={`px-4 py-2 rounded-lg text-sm font-medium transition whitespace-nowrap ${tab === k ? 'bg-emerald-600 text-white' : 'text-gray-600 hover:bg-gray-100'}`}>{l}</button>
         ))}

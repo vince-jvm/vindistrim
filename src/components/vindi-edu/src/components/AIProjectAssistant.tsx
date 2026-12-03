@@ -1542,7 +1542,7 @@ export default function AIProjectAssistant() {
   ] as const;
 
   return (
-    <div className={`space-y-6 ${theme === 'dark' ? 'text-slate-100' : 'text-slate-900'}`}>
+    <div className={`vindi-edu-ai-assistant space-y-6 ${theme === 'dark' ? 'text-slate-100' : 'text-slate-900'}`}>
       {/* Error/Success Messages */}
       {error && (
         <div className="bg-rose-50 border border-rose-200 rounded-xl p-4 flex items-center gap-3 text-rose-700 dark:bg-rose-950/40 dark:border-rose-800 dark:text-rose-200">
