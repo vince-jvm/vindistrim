@@ -638,6 +638,88 @@
   min-width: 0;
 }
 
+.vindi-edu-theme:has(.vindi-edu-ai-page) {
+  height: 100dvh;
+  overflow: hidden;
+}
+
+.vindi-edu-theme main:has(.vindi-edu-ai-page) {
+  display: flex;
+  height: 100dvh;
+  min-height: 0;
+  flex-direction: column;
+  overflow: hidden;
+  padding-bottom: 0;
+}
+
+.vindi-edu-theme .vindi-edu-ai-page {
+  display: flex;
+  min-height: 0;
+  flex: 1 1 auto;
+  flex-direction: column;
+  gap: 0.75rem;
+  overflow: hidden;
+}
+
+.vindi-edu-theme .vindi-edu-ai-page .vindi-edu-student-page-header {
+  flex: 0 0 auto;
+}
+
+.vindi-edu-theme .vindi-edu-ai-workspace,
+.vindi-edu-theme .vindi-edu-ai-assistant {
+  display: flex;
+  min-height: 0;
+  flex: 1 1 auto;
+  flex-direction: column;
+}
+
+.vindi-edu-theme .vindi-edu-ai-assistant > :not([hidden]) ~ :not([hidden]) {
+  margin-top: 0;
+}
+
+.vindi-edu-theme .vindi-edu-ai-generate {
+  display: flex;
+  min-height: 0;
+  flex: 1 1 auto;
+  flex-direction: column;
+}
+
+.vindi-edu-theme .vindi-edu-ai-generate > :not([hidden]) ~ :not([hidden]),
+.vindi-edu-theme .vindi-edu-ai-tab-content > :not([hidden]) ~ :not([hidden]) {
+  margin-top: 0;
+}
+
+.vindi-edu-theme .vindi-edu-ai-tab-content {
+  min-height: 0;
+  flex: 1 1 auto;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.vindi-edu-theme .vindi-edu-ai-chat {
+  min-height: 0;
+  flex: 1 1 auto;
+  align-items: stretch;
+  overflow: hidden;
+}
+
+.vindi-edu-theme .vindi-edu-ai-sidebar {
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.vindi-edu-theme .vindi-edu-ai-chat-main {
+  min-height: 0;
+}
+
+.vindi-edu-theme .vindi-edu-ai-chat-scroll {
+  min-height: 0;
+  flex: 1 1 auto;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
 .vindi-edu-theme .vindi-edu-ai-chat {
   border-color: #e1e4ff;
   border-radius: 1.5rem;
@@ -791,5 +873,16 @@
   .vindi-edu-theme .vindi-edu-ai-composer-area {
     padding-right: 0.75rem;
     padding-left: 0.75rem;
+  }
+}
+
+body:has(.vindi-edu-ai-page) {
+  overflow: hidden;
+}
+
+@media (max-width: 1023px) {
+  .vindi-edu-theme .vindi-edu-ai-sidebar {
+    max-height: 38%;
+    flex-basis: auto;
   }
 }

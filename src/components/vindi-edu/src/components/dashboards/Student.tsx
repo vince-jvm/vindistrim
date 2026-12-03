@@ -342,8 +342,12 @@ export default function Student({ onUpgradeRole }: { onUpgradeRole?: () => void 
   const activeQuickLink = STUDENT_QUICK_LINKS.find((link) => link.tab === tab);
   const ActivePageIcon = activeQuickLink?.icon || BookOpen;
 
+  useEffect(() => {
+    if (tab === 'ai-assistance') window.scrollTo(0, 0);
+  }, [tab]);
+
   return (
-    <div className="vindi-edu-dashboard space-y-6" data-role="student">
+    <div className={`vindi-edu-dashboard ${tab === 'ai-assistance' ? 'vindi-edu-ai-page' : 'space-y-6'}`} data-role="student">
       {selectedHomework && (
         <HomeworkDetail
           title={selectedHomework.title}
@@ -616,7 +620,7 @@ export default function Student({ onUpgradeRole }: { onUpgradeRole?: () => void 
       )}
 
       {tab === 'ai-assistance' && (
-        <div className="w-full min-w-0">
+        <div className="vindi-edu-ai-workspace w-full min-w-0">
           <AIProjectAssistant />
         </div>
       )}

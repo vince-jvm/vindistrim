@@ -7,6 +7,7 @@ import { buildPrompt } from '../lib/assignmentPromptLibrary';
 import { exportAcademicDocument, type AcademicDocumentImage } from '../lib/academicDocument';
 import { deleteStudioAsset, deleteStudioProject, generateStudioAsset, getStudioAssetUrl, getStudioProjects, saveGeneratedStudioAsset, saveStudioProject, type StudioProject } from '@/services/marketingStudio';
 import { getVisualRequestDetails, parsePosterDesign, renderProfessionalPoster, type PosterCopy, type PosterFormat } from '../lib/posterRenderer';
+import { buildVindiStreamInternalContext, getVindiStreamBrandName } from '../lib/vindiStreamKnowledge';
 import AIChatInterface, { type AIChatMessage, type AssistantMode, type PendingChatAttachment, type SavedChatConversation } from './AIChatInterface';
 import {
   Sparkles,
@@ -32,6 +33,7 @@ import {
   Monitor,
 } from 'lucide-react';
 import { useTheme } from '@/components/theme-provider';
+import { useBrandingSettings } from '@/lib/branding';
 
 interface AssignmentRecord {
   id: string;
@@ -105,6 +107,7 @@ function isStoredChatMessage(value: unknown): value is AIChatMessage {
 export default function AIProjectAssistant() {
   const { user } = useAuth();
   const { theme, setTheme } = useTheme();
+  const { branding } = useBrandingSettings();
   const [activeTab, setActiveTab] = useState<'generate' | 'history' | 'classes'>('generate');
 
   // Generate tab state
@@ -240,13 +243,20 @@ export default function AIProjectAssistant() {
     return { currentSection, previousSection, nextSection };
   };
 
-  const buildAssignmentContext = (titleOverride?: string, requirementsOverride?: string) => {
+  const buildAssignmentContext = (titleOverride?: string, requirementsOverride?: string, knowledgeQuery?: string) => {
+    const title = titleOverride || workspaceTitle || assignmentTitle || 'Academic topic';
+    const requirements = requirementsOverride || 'Follow the topic and instructions provided in the user prompt.';
     return {
-      title: titleOverride || workspaceTitle || assignmentTitle || 'Academic topic',
+      title,
       subject: workspaceSubject || 'As specified in the prompt',
       assignmentType: 'As requested in the prompt',
       academicLevel: 'As specified in the prompt',
-      requirements: requirementsOverride || 'Follow the topic and instructions provided in the user prompt.',
+      requirements,
+      internalKnowledge: buildVindiStreamInternalContext(
+        [title, requirements, knowledgeQuery].filter(Boolean).join('\n'),
+        branding,
+        theme,
+      ),
     };
   };
 
@@ -535,7 +545,7 @@ export default function AIProjectAssistant() {
     if (!sectionContent) return;
 
     try {
-      const context = buildAssignmentContext();
+      const context = buildAssignmentContext(undefined, undefined, sectionContent);
       const reviewText = await generateContent({
         type: 'assignment',
         subject: context.subject,
@@ -562,7 +572,7 @@ export default function AIProjectAssistant() {
     if (!sectionContent) return;
 
     try {
-      const context = buildAssignmentContext();
+      const context = buildAssignmentContext(undefined, undefined, sectionContent);
       const suggestionText = await generateContent({
         type: 'assignment',
         subject: context.subject,
@@ -826,7 +836,7 @@ export default function AIProjectAssistant() {
     if (!section) return;
 
     const context = getSectionContext();
-    const assignmentContext = buildAssignmentContext();
+    const assignmentContext = buildAssignmentContext(undefined, undefined, `${action}\n${section.content}`);
     const prompt = buildPrompt(action === 'Expand' ? 'sectionExpansion' : action === 'Humanize' ? 'humanize' : action === 'Simplify' ? 'simplify' : action === 'Academic Tone' ? 'professionalTone' : action === 'Add References' ? 'addReferences' : action === 'Improve Critical Analysis' ? 'improveCriticalAnalysis' : action === 'Add Examples' ? 'sectionExpansion' : action === 'Add Statistics' ? 'sectionExpansion' : action === 'Explain' ? 'explain' : action === 'Summarize' ? 'summarize' : action === 'Shorten' ? 'simplify' : action === 'Duplicate' ? 'sectionRewrite' : 'sectionRewrite', {
       ...assignmentContext,
       currentSection: section.content,
@@ -868,13 +878,14 @@ export default function AIProjectAssistant() {
 
     setLoading(true);
     try {
+      const assignmentContext = buildAssignmentContext(undefined, selectedText, selectedText);
       const generatedText = await generateContent({
         type: 'assignment',
-        subject: buildAssignmentContext().subject,
-        grade: buildAssignmentContext().academicLevel,
-        topic: buildAssignmentContext().title,
+        subject: assignmentContext.subject,
+        grade: assignmentContext.academicLevel,
+        topic: assignmentContext.title,
         format: action,
-        context: `Rewrite only the selected text. Action: ${action}. Selected text: ${selectedText}`,
+        context: `Rewrite only the selected text. Action: ${action}. Selected text: ${selectedText}\n\n${assignmentContext.internalKnowledge}`,
         userId: user?.id || 'anonymous',
       });
 
@@ -901,14 +912,15 @@ export default function AIProjectAssistant() {
 
     try {
       const combinedContent = assignmentSections.map((section) => `## ${section.title}\n${section.content}`).join('\n\n');
+      const assignmentContext = buildAssignmentContext(undefined, undefined, combinedContent);
       const response = await generateContent({
         type: 'assignment',
-        subject: buildAssignmentContext().subject,
-        grade: buildAssignmentContext().academicLevel,
-        topic: buildAssignmentContext().title,
+        subject: assignmentContext.subject,
+        grade: assignmentContext.academicLevel,
+        topic: assignmentContext.title,
         format: 'missing-content',
         context: buildPrompt('missingContent', {
-          ...buildAssignmentContext(),
+          ...assignmentContext,
           currentSection: combinedContent,
         }),
         userId: user?.id || 'anonymous',
@@ -932,8 +944,9 @@ export default function AIProjectAssistant() {
     setResearchLoading(true);
     setResearchResult('');
     try {
+      const assignmentContext = buildAssignmentContext(undefined, researchQuery, researchQuery);
       const questionPrompt = buildPrompt('complexQuestionAnswer', {
-        ...buildAssignmentContext(),
+        ...assignmentContext,
         researchTask: researchQuery,
         userRequest: researchQuery,
         currentSection: 'Follow the topic and instructions provided in the user prompt.',
@@ -941,12 +954,12 @@ export default function AIProjectAssistant() {
 
       const response = await generateContent({
         type: 'assignment',
-        subject: buildAssignmentContext().subject,
-        grade: buildAssignmentContext().academicLevel,
-        topic: buildAssignmentContext().title,
+        subject: assignmentContext.subject,
+        grade: assignmentContext.academicLevel,
+        topic: assignmentContext.title,
         format: 'deep-research',
         context: buildPrompt('deepResearchReport', {
-          ...buildAssignmentContext(),
+          ...assignmentContext,
           researchTask: researchQuery,
           userRequest: researchQuery,
         }),
@@ -1007,6 +1020,11 @@ export default function AIProjectAssistant() {
       const conversationId = await persistConversation(conversationMessages);
       setChatMessages(conversationMessages);
       const visualRequest = getVisualRequestDetails(userMessage);
+      const internalVindiContext = buildVindiStreamInternalContext(
+        `${userMessage}\n${attachmentContext}`,
+        branding,
+        theme,
+      );
 
       if (modeAtSubmit === 'poster' || visualRequest.isVisualRequest) {
         const visualTitle = visualRequest.title;
@@ -1016,7 +1034,8 @@ export default function AIProjectAssistant() {
           ? 'landscape'
           : 'portrait';
         const isAdvertisement = visualRequest.isAdvertisement;
-        const designPrompt = `Act as a senior advertising creative director and poster art director. Build a distinctive, information-rich ${isAdvertisement ? 'commercial advertisement' : 'educational poster'} from the exact user brief. Identify the audience, offer or event, main benefit, and desired action. Use only supplied facts; never invent prices, dates, guarantees, features, contact details, or results. Avoid generic slogans and advertising clichés.\n\nCreate concise, readable copy and a visual system. Return only JSON with keys "headline", "eyebrow", "subheadline", "body", "callToAction", "brandName", "accentColor", "colorMode", "layoutStyle", "highlights", "eventDetails", "footer", and "artDirection". Set colorMode to "light" or "dark" to suit the brand and reference. Make highlights an array of up to four objects with short "title" and "detail" fields. Use "features" for product benefits, "process" for steps, and "event" for announcements or events. Include eventDetails and footer only when the user supplied those details. Choose an intentional brand palette (accentColor as a six-digit hex color), strong type hierarchy, a clear hero subject, and composition that leaves readable areas for overlaid type. For Vindi Education campaigns use "Vindi Education"; otherwise only use brands explicitly named by the user.\n\nIf reference images are attached, study their layout, information density, color palette, icon treatment, and visual mood. Create original artwork with a similar design language without copying their exact text, logo, or unrelated brand identity. Do not ask the image model to render text, lettering, logos, or watermarks.\n\nUser brief:\n${userMessage}\n\nReference notes:\n${attachmentContext || 'No written reference notes.'}`;
+        const requestedBrandName = getVindiStreamBrandName(userMessage, branding);
+        const designPrompt = `Act as a senior advertising creative director and poster art director. Build a distinctive, information-rich ${isAdvertisement ? 'commercial advertisement' : 'educational poster'} from the exact user brief. Identify the audience, offer or event, main benefit, and desired action. Use only supplied facts; never invent prices, dates, guarantees, features, contact details, or results. Avoid generic slogans and advertising clichés.\n\nCreate concise, readable copy and a visual system. Return only JSON with keys "headline", "eyebrow", "subheadline", "body", "callToAction", "brandName", "accentColor", "colorMode", "layoutStyle", "highlights", "eventDetails", "footer", and "artDirection". Set colorMode to "light" or "dark" to suit the brand and reference. Make highlights an array of up to four objects with short "title" and "detail" fields. Use "features" for product benefits, "process" for steps, and "event" for announcements or events. Include eventDetails and footer only when the user supplied those details. Choose an intentional brand palette (accentColor as a six-digit hex color), strong type hierarchy, a clear hero subject, and composition that leaves readable areas for overlaid type. Use the configured brand name exactly when the user asks for VindiStream; use VindiEducation only when that brand is named. Otherwise use only brands explicitly named by the user.\n\nIf reference images are attached, study their layout, information density, color palette, icon treatment, and visual mood. Create original artwork with a similar design language without copying their exact text, logo, or unrelated brand identity. Do not ask the image model to render text, lettering, logos, or watermarks.\n\nUser brief:\n${userMessage}\n\nInternal brand and feature reference:\n${internalVindiContext || 'No VindiStream reference applies to this request.'}\n\nReference notes:\n${attachmentContext || 'No written reference notes.'}`;
         const designResponse = await generateContent({
           type: 'visual',
           subject: buildAssignmentContext().subject,
@@ -1027,17 +1046,20 @@ export default function AIProjectAssistant() {
           imageAttachments,
           userId: user?.id || 'anonymous',
         });
-        const design = parsePosterDesign(
+        const parsedDesign = parsePosterDesign(
           cleanGeneratedText(designResponse),
           visualTitle,
-          isAdvertisement ? '' : 'Vindi Education',
+          requestedBrandName || '',
         );
+        const design = requestedBrandName
+          ? { ...parsedDesign, brandName: requestedBrandName }
+          : parsedDesign;
         const educationBrief = /\b(education|school|learning|student|teacher|course|classroom)\b/i.test(`${userMessage} ${attachmentContext}`);
         const sceneGuidance = educationBrief
           ? 'Show an authentic, contemporary learning scene with engaged learners and a teacher using a real learning environment; avoid mountains, sunrise landscapes, staged stock-photo poses, and unrelated scenery.'
           : 'Depict the actual product or service in a believable context; avoid unrelated scenery, generic landscapes, and staged stock-photo poses.';
         const highlightConcepts = design.highlights?.map(({ title, detail }) => `${title}: ${detail}`).join('; ');
-        const imagePrompt = `Create original, premium full-bleed background artwork for "${visualTitle}", not a finished poster, advertisement layout, or mockup. Brief: ${userMessage.slice(0, 360)}. Art direction: ${design.artDirection}. Supporting visual cues: ${highlightConcepts || design.subheadline || design.body}. ${sceneGuidance} Use brand colors ${design.accentColor} and a ${design.colorMode} visual treatment suited to a ${design.layoutStyle}-based composition. Create a compelling, relevant hero subject and supporting details; keep important subjects within the central 80% of the frame. Reserve the lower 55% as clean, low-detail negative space for copy that will be typeset separately. Do not render text, letters, numbers, logos, watermarks, labels, UI, panels, cards, badges, borders, or frames.`;
+        const imagePrompt = `Create original, premium full-bleed background artwork for "${visualTitle}", not a finished poster, advertisement layout, or mockup. Brief: ${userMessage.slice(0, 360)}. Art direction: ${design.artDirection}. Supporting visual cues: ${highlightConcepts || design.subheadline || design.body}. ${sceneGuidance} Use brand colors ${design.accentColor} and a ${design.colorMode} visual treatment suited to a ${design.layoutStyle}-based composition. Internal brand reference: ${internalVindiContext || 'No VindiStream brand reference applies.'} Create a compelling, relevant hero subject and supporting details; keep important subjects within the central 80% of the frame. Reserve the lower 55% as clean, low-detail negative space for copy that will be typeset separately. Do not render text, letters, numbers, logos, watermarks, labels, UI, panels, cards, badges, borders, or frames.`;
         conversationConfigRef.current = {
           ...conversationConfigRef.current,
           title: visualTitle,
@@ -1129,11 +1151,15 @@ export default function AIProjectAssistant() {
         return;
       }
 
-      const section = getActiveSection();
-      const context = buildAssignmentContext(userMessage.slice(0, 100));
       const conversationContext = chatMessages.slice(-8).map((message) =>
         `${message.role === 'user' ? 'Student' : 'Assistant'}: ${message.content}`,
       ).join('\n\n');
+      const section = getActiveSection();
+      const context = buildAssignmentContext(
+        userMessage.slice(0, 100),
+        undefined,
+        `${userMessage}\n${conversationContext}\n${attachmentContext}`,
+      );
       const prompt = buildPrompt('assignmentMemory', {
         title: context.title,
         subject: context.subject,
@@ -1290,6 +1316,7 @@ export default function AIProjectAssistant() {
     setError('');
 
     try {
+      const assignmentContext = buildAssignmentContext(undefined, followUpQuestion, followUpQuestion);
       const followUpContent = await generateContent({
         type: 'assignment',
         subject: selectedSubject,
@@ -1297,7 +1324,7 @@ export default function AIProjectAssistant() {
         topic: `Follow-up: ${followUpQuestion}. Original assignment: ${assignmentTitle}. Previous response: ${aiResponse.substring(0, 500)}`,
         format: 'Follow-up',
         context: buildPrompt('complexQuestionAnswer', {
-          ...buildAssignmentContext(),
+          ...assignmentContext,
           requirements: `Follow the instructions and context in the conversation.\n\nFollow-up question: ${followUpQuestion}`,
           currentSection: aiResponse || 'No prior output available.',
           researchTask: followUpQuestion,
@@ -1618,7 +1645,7 @@ export default function AIProjectAssistant() {
 
       {/* Generate Tab */}
       {activeTab === 'generate' && (
-        <div className="space-y-4">
+        <div className="vindi-edu-ai-generate space-y-4">
           <AIChatInterface
             messages={chatMessages}
             input={chatInput}
@@ -1651,7 +1678,7 @@ export default function AIProjectAssistant() {
 
       {/* History Tab */}
       {activeTab === 'history' && (
-        <div className="space-y-4">
+        <div className="vindi-edu-ai-tab-content space-y-4">
           <h3 className="font-bold text-gray-900 flex items-center gap-2">
             <History className="w-5 h-5 text-purple-600" />
             Your Assignment History
@@ -1735,7 +1762,7 @@ export default function AIProjectAssistant() {
 
       {/* Classes Tab */}
       {activeTab === 'classes' && (
-        <div className="space-y-4">
+        <div className="vindi-edu-ai-tab-content space-y-4">
           <h3 className="font-bold text-gray-900 flex items-center gap-2">
             <BookOpen className="w-5 h-5 text-purple-600" />
             Your Enrolled Classes

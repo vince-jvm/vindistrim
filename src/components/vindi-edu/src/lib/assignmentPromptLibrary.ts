@@ -11,6 +11,7 @@ export interface AssignmentPromptContext {
   wordLimit?: string;
   currentWordCount?: number;
   action?: string;
+  internalKnowledge?: string;
   userRequest?: string;
   selectionText?: string;
   researchTask?: string;
@@ -46,6 +47,7 @@ Academic level: ${context.academicLevel}
 Assignment instructions: ${context.requirements || 'No extra requirements provided.'}
 Current references: ${context.references || 'None provided.'}
 Word limit: ${context.wordLimit || 'No explicit limit.'}
+${context.internalKnowledge ? `\nFirst-party internal product reference:\n${context.internalKnowledge}` : ''}
 `;
 
 export function buildPrompt(kind: PromptKind, context: AssignmentPromptContext): string {
