@@ -2,6 +2,7 @@ import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { useAuth } from '@/contexts/AuthContext';
 import { useAppContext } from '@/contexts/AppContext';
 import { supabase } from '@/lib/supabase';
+import { isNativeMobileApp, registerMobilePushToken } from '@/lib/mobile-push';
 import ServiceChat from '@/components/mas/ServiceChat';
 import ParticipantTile from '@/components/mas/ParticipantTile';
 import {
@@ -12,7 +13,7 @@ import { RoomEvent } from 'livekit-client';
 
 
 import {
-  Video, Users, Link2, Copy, Check, Mail, Phone, Plus, Smartphone, DollarSign,
+  Video, Users, Link2, Copy, Check, Mail, Phone, Plus, Smartphone, DollarSign, Bell, BellRing,
   X, Loader2, Share2, ExternalLink, Calendar, Clock,
   Mic, MicOff, VideoOff, Monitor, MessageSquare, Hand,
   Globe, Shield, Settings, ChevronRight, BookOpen, Heart,
@@ -50,6 +51,7 @@ interface ServiceRoom {
   max_participants: number;
   is_active: boolean;
   is_permanent?: boolean;
+  live_session_id?: string | null;
   participant_count: number;
   waiting_room_enabled: boolean;
   is_recording: boolean;
@@ -108,6 +110,9 @@ const InteractiveService: React.FC = () => {
   // DB rooms
   const [activeRooms, setActiveRooms] = useState<ServiceRoom[]>([]);
   const [loadingRooms, setLoadingRooms] = useState(true);
+  const [subscribedRoomIds, setSubscribedRoomIds] = useState<Set<string>>(new Set());
+  const [updatingRoomSubscriptionId, setUpdatingRoomSubscriptionId] = useState<string | null>(null);
+  const isMobileApp = isNativeMobileApp();
 
   const [showCreateModal, setShowCreateModal] = useState(false);
   const [showJoinModal, setShowJoinModal] = useState(false);
@@ -453,6 +458,78 @@ const InteractiveService: React.FC = () => {
   }, []);
 
   useEffect(() => { fetchActiveRooms(); }, [fetchActiveRooms]);
+
+  useEffect(() => {
+    if (!isMobileApp || !user?.id) {
+      setSubscribedRoomIds(new Set());
+      return;
+    }
+
+    let cancelled = false;
+    const loadRoomSubscriptions = async () => {
+      const { data, error } = await supabase
+        .from('interactive_service_room_subscriptions')
+        .select('room_id')
+        .eq('user_id', user.id);
+
+      if (error) {
+        console.error('Could not load permanent room subscriptions:', error);
+        return;
+      }
+
+      if (!cancelled) {
+        setSubscribedRoomIds(new Set((data || []).map((subscription) => subscription.room_id)));
+      }
+    };
+
+    void loadRoomSubscriptions();
+    return () => { cancelled = true; };
+  }, [isMobileApp, user?.id]);
+
+  const handleToggleRoomSubscription = useCallback(async (room: ServiceRoom) => {
+    if (!isMobileApp) return;
+    if (!user?.id) {
+      setShowAuthModal(true);
+      return;
+    }
+
+    setUpdatingRoomSubscriptionId(room.id);
+    try {
+      if (subscribedRoomIds.has(room.id)) {
+        const { error } = await supabase
+          .from('interactive_service_room_subscriptions')
+          .delete()
+          .eq('room_id', room.id)
+          .eq('user_id', user.id);
+        if (error) throw error;
+
+        setSubscribedRoomIds((current) => {
+          const next = new Set(current);
+          next.delete(room.id);
+          return next;
+        });
+        toast({ title: 'Room alerts turned off', description: `You will no longer be notified when ${room.title} goes live.` });
+      } else {
+        await registerMobilePushToken(user.id);
+        const { error } = await supabase
+          .from('interactive_service_room_subscriptions')
+          .upsert({ room_id: room.id, user_id: user.id }, { onConflict: 'room_id,user_id' });
+        if (error) throw error;
+
+        setSubscribedRoomIds((current) => new Set(current).add(room.id));
+        toast({ title: 'Room alerts enabled', description: `We will notify you on this device when ${room.title} goes live.` });
+      }
+    } catch (error) {
+      console.error('Could not update permanent room notifications:', error);
+      toast({
+        title: 'Could not update room alerts',
+        description: error instanceof Error ? error.message : 'Please try again.',
+        variant: 'destructive',
+      });
+    } finally {
+      setUpdatingRoomSubscriptionId(null);
+    }
+  }, [isMobileApp, setShowAuthModal, subscribedRoomIds, user?.id]);
 
   // ─── Handle pending join room from deep link / share link ─────────────
   useEffect(() => {
@@ -1889,7 +1966,6 @@ const InteractiveService: React.FC = () => {
               service_type: formServiceType,
               scheduled_time: formScheduledTime || new Date().toISOString(),
               max_participants: formMaxParticipants,
-              is_active: true,
               is_permanent: true,
               join_link: joinUrl,
               waiting_room_enabled: formWaitingRoom,
@@ -1918,7 +1994,7 @@ const InteractiveService: React.FC = () => {
           service_type: formServiceType,
           scheduled_time: formScheduledTime || new Date().toISOString(),
           max_participants: formMaxParticipants,
-          is_active: true,
+          is_active: !formPermanentRoom,
           is_permanent: formPermanentRoom,
           join_link: joinUrl,
           waiting_room_enabled: formWaitingRoom,
@@ -1982,6 +2058,7 @@ const InteractiveService: React.FC = () => {
       }
     }
 
+    let startedLiveSessionId: string | null = null;
     try {
       if (!previewStream) {
         previewStream = await requestLobbyMediaAccess(lobbySelectedVideo || undefined, lobbySelectedAudio || undefined);
@@ -1998,14 +2075,77 @@ const InteractiveService: React.FC = () => {
 
     try {
       if (lobbyIsHost && lobbyRoom.id) {
-        await supabase
-          .from('interactive_service_rooms')
-          .update({ is_active: true })
-          .eq('id', lobbyRoom.id);
+        if (lobbyRoom.is_permanent) {
+          const nextLiveSessionId = crypto.randomUUID();
+          let startedRoom: { id: string } | null = null;
+
+          if (!lobbyRoom.is_active) {
+            const { data, error } = await supabase
+              .from('interactive_service_rooms')
+              .update({ is_active: true, live_session_id: nextLiveSessionId })
+              .eq('id', lobbyRoom.id)
+              .eq('is_active', false)
+              .select('id')
+              .maybeSingle();
+            if (error) throw error;
+            startedRoom = data;
+          } else if (!lobbyRoom.live_session_id && lobbyRoom.participant_count === 0) {
+            const { data, error } = await supabase
+              .from('interactive_service_rooms')
+              .update({ live_session_id: nextLiveSessionId })
+              .eq('id', lobbyRoom.id)
+              .eq('is_active', true)
+              .is('live_session_id', null)
+              .eq('participant_count', 0)
+              .select('id')
+              .maybeSingle();
+            if (error) throw error;
+            startedRoom = data;
+          }
+
+          if (startedRoom) startedLiveSessionId = nextLiveSessionId;
+        } else {
+          const { error } = await supabase
+            .from('interactive_service_rooms')
+            .update({ is_active: true })
+            .eq('id', lobbyRoom.id);
+          if (error) throw error;
+        }
       }
       await connectToLiveKit(lobbyRoom.room_code, lobbyIsHost, previewStream || undefined, lobbyRoom.id || undefined);
+
+      if (startedLiveSessionId) {
+        try {
+          const { data, error } = await supabase.functions.invoke('notify-permanent-room-subscribers', {
+            body: { roomId: lobbyRoom.id, liveSessionId: startedLiveSessionId },
+          });
+          if (error) throw error;
+          if (data?.failed > 0) {
+            toast({
+              title: 'Meeting is live',
+              description: `Some subscribers could not be notified (${data.sent} sent, ${data.failed} failed).`,
+              variant: 'destructive',
+            });
+          }
+        } catch (notificationError) {
+          console.error('Could not notify permanent room subscribers:', notificationError);
+          toast({
+            title: 'Meeting is live, but alerts failed',
+            description: notificationError instanceof Error ? notificationError.message : 'Room subscribers could not be notified.',
+            variant: 'destructive',
+          });
+        }
+      }
     } catch (error: unknown) {
       console.error('[InteractiveService] Could not start the meeting:', error);
+      if (startedLiveSessionId && lobbyRoom.id) {
+        const { error: resetError } = await supabase
+          .from('interactive_service_rooms')
+          .update({ is_active: false, participant_count: 0 })
+          .eq('id', lobbyRoom.id)
+          .eq('live_session_id', startedLiveSessionId);
+        if (resetError) console.error('[InteractiveService] Could not reset the failed room start:', resetError);
+      }
       setInService(false);
       setInLobby(true);
       toast({
@@ -2981,13 +3121,25 @@ const InteractiveService: React.FC = () => {
                       <span className="flex items-center gap-1"><Radio className="w-3.5 h-3.5" /> LiveKit</span>
                       {room.is_recording && <span className="flex items-center gap-1 text-red-400"><Circle className="w-2.5 h-2.5 fill-red-500" /> REC</span>}
                     </div>
-                    <div className="flex gap-2">
+                    <div className="flex flex-wrap gap-2">
                     <button onClick={() => handleJoinActiveRoom(room, isMyRoom)}
-                      className={`flex-1 flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl text-sm font-semibold transition-all ${
+                      className={`basis-full flex-1 flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl text-sm font-semibold transition-all sm:basis-auto ${
                         isMyRoom ? `bg-gradient-to-r ${config.gradient} text-white hover:shadow-lg` : 'bg-purple-500/10 text-purple-400 border border-purple-500/20 hover:bg-purple-500/20'
                       }`}>
                       <Video className="w-4 h-4" /> {isMyRoom ? 'Rejoin as Host' : 'Join Meeting'}
                     </button>
+                    {isMobileApp && room.is_permanent && (
+                      <button
+                        type="button"
+                        onClick={() => { void handleToggleRoomSubscription(room); }}
+                        disabled={updatingRoomSubscriptionId === room.id}
+                        aria-pressed={subscribedRoomIds.has(room.id)}
+                        className="flex items-center justify-center gap-1.5 rounded-xl border border-cyan-500/30 bg-cyan-500/10 px-3 py-2.5 text-xs font-semibold text-cyan-300 transition-colors hover:bg-cyan-500/20 disabled:cursor-not-allowed disabled:opacity-60"
+                      >
+                        {subscribedRoomIds.has(room.id) ? <BellRing className="h-4 w-4" /> : <Bell className="h-4 w-4" />}
+                        <span>{updatingRoomSubscriptionId === room.id ? 'Saving…' : subscribedRoomIds.has(room.id) ? 'Subscribed' : 'Notify me'}</span>
+                      </button>
+                    )}
                     {isMyRoom && (
                       <button
                         onClick={() => handleEditRoom(room)}

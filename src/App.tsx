@@ -1,4 +1,8 @@
 
+import { useEffect } from 'react';
+import { Capacitor, type PluginListenerHandle } from '@capacitor/core';
+import { PushNotifications } from '@capacitor/push-notifications';
+import { toast } from 'sonner';
 import { Toaster } from "@/components/ui/toaster";
 import { Toaster as Sonner } from "@/components/ui/sonner";
 import { TooltipProvider } from "@/components/ui/tooltip";
@@ -16,13 +20,52 @@ import LocalCameraCapture from "./components/mas/LocalCameraCapture";
 
 const queryClient = new QueryClient();
 
-const App = () => (
-  <ErrorBoundary>
-    <ThemeProvider defaultTheme="dark">
-      <QueryClientProvider client={queryClient}>
-        <TooltipProvider>
-          <Toaster />
-          <Sonner />
+const App = () => {
+  useEffect(() => {
+    if (!Capacitor.isNativePlatform()) return;
+
+    let disposed = false;
+    let listeners: PluginListenerHandle[] = [];
+
+    void Promise.all([
+      PushNotifications.addListener('pushNotificationReceived', (notification) => {
+        const roomCode = notification.data?.roomCode;
+        toast(notification.title || 'VindiStream', {
+          description: notification.body || 'A room you follow is live.',
+          ...(typeof roomCode === 'string' && /^[a-z0-9-]+$/i.test(roomCode)
+            ? { action: { label: 'Join', onClick: () => { window.location.assign(`/join/${roomCode}`); } } }
+            : {}),
+        });
+      }),
+      PushNotifications.addListener('pushNotificationActionPerformed', ({ notification }) => {
+        const url = notification.data?.url;
+        if (typeof url === 'string' && /^\/join\/[a-z0-9-]+\/?$/i.test(url)) {
+          window.location.assign(url);
+        }
+      }),
+    ]).then((registeredListeners) => {
+      if (disposed) {
+        registeredListeners.forEach((listener) => { void listener.remove(); });
+        return;
+      }
+      listeners = registeredListeners;
+    }).catch((error: unknown) => {
+      console.error('Could not register mobile notification listeners:', error);
+    });
+
+    return () => {
+      disposed = true;
+      listeners.forEach((listener) => { void listener.remove(); });
+    };
+  }, []);
+
+  return (
+    <ErrorBoundary>
+      <ThemeProvider defaultTheme="dark">
+        <QueryClientProvider client={queryClient}>
+          <TooltipProvider>
+            <Toaster />
+            <Sonner />
             <BrowserRouter
               future={{
                 v7_startTransition: true,
@@ -52,10 +95,11 @@ const App = () => (
                 <Route path="*" element={<NotFound />} />
               </Routes>
             </BrowserRouter>
-        </TooltipProvider>
-      </QueryClientProvider>
-    </ThemeProvider>
-  </ErrorBoundary>
-);
+          </TooltipProvider>
+        </QueryClientProvider>
+      </ThemeProvider>
+    </ErrorBoundary>
+  );
+};
 
 export default App;
