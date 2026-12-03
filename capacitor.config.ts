@@ -1,3 +1,4 @@
+
 import type { CapacitorConfig } from '@capacitor/cli';
 
 const config: CapacitorConfig = {
@@ -5,9 +6,7 @@ const config: CapacitorConfig = {
   appName: 'VindiStream',
   webDir: 'dist',
   server: {
-    androidScheme: 'https',
-    url: 'https://www.vindistream.com',
-    cleartext: false
+    androidScheme: 'https'
   }
 };
 
