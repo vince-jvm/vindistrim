@@ -121,6 +121,14 @@ export default function AIChatInterface({
   const messagesEndRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
+    const desktopViewport = window.matchMedia('(min-width: 1024px)');
+    const syncSidebarWithViewport = () => setSidebarOpen(desktopViewport.matches);
+    syncSidebarWithViewport();
+    desktopViewport.addEventListener('change', syncSidebarWithViewport);
+    return () => desktopViewport.removeEventListener('change', syncSidebarWithViewport);
+  }, []);
+
+  useEffect(() => {
     messagesEndRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' });
   }, [messages, loading]);
 
