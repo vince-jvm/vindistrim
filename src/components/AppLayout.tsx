@@ -36,7 +36,7 @@ import GiveOnline from '@/components/mas/GiveOnline';
 import EStoreAdmin from '@/components/mas/EStoreAdmin';
 import MyOrders from '@/components/mas/MyOrders';
 import StreamAnalytics from '@/components/mas/StreamAnalytics';
-import NotificationPreferences from '@/components/mas/NotificationPreferences';
+import NotificationCenter from '@/components/mas/NotificationCenter';
 import SubscriptionModal from '@/components/moc/SubscriptionModal';
 import MyChannels from '@/components/mas/MyChannels';
 import AdAnalytics from '@/components/mas/AdAnalytics';
@@ -56,6 +56,7 @@ import MusicMaker from '@/components/mas/MusicMaker';
 import VindiEducationWrapper from '@/components/VindiEducationWrapper';
 import { initVisitorSessionTracking, setupAutoActionTracking, trackPageView } from '@/lib/site-visitor-tracking';
 import { useBrandingSettings } from '@/lib/branding';
+import NetworkStatusIndicator from '@/components/mas/NetworkStatusIndicator';
 
 const AppLayout: React.FC = () => {
   const { currentView, setCurrentView, setShowAuthModal, setActiveStreamId, setActiveClipId } = useAppContext();
@@ -235,7 +236,7 @@ const AppLayout: React.FC = () => {
       case 'ads':
         return (<ProtectedRoute requiredPlan="pro" featureName="Ad Manager"><AdManager /></ProtectedRoute>);
       case 'notifications':
-        return (<ProtectedRoute><NotificationPreferences /></ProtectedRoute>);
+        return (<ProtectedRoute><NotificationCenter /></ProtectedRoute>);
       case 'admin':
       case 'admin-dashboard':
         return (<ProtectedRoute requiredRole="admin"><AdminPanelEnhanced initialTab="dashboard" /></ProtectedRoute>);
@@ -357,6 +358,7 @@ const AppLayout: React.FC = () => {
 
   return (
     <div className="min-h-screen bg-gray-950 text-white">
+      <NetworkStatusIndicator />
       <Navbar />
       <AuthModal />
       <GoLiveModal />

@@ -1,4 +1,5 @@
 import { createClient } from '@supabase/supabase-js';
+import { reportNetworkRequestFailure, reportNetworkRequestSuccess } from '@/lib/network/networkMonitor';
 
 const viteSupabaseUrl = import.meta.env.VITE_SUPABASE_URL?.trim();
 const nextSupabaseUrl = import.meta.env.NEXT_PUBLIC_SUPABASE_URL?.trim();
@@ -20,14 +21,26 @@ if (!SUPABASE_URL || !SUPABASE_ANON_KEY) {
 // supabase-js deletes the session on any non-retryable refresh error, and every query re-attempts a failed refresh.
 // Only the user may sign out: report any failed refresh as a retryable 503 and pause refresh calls so the session survives.
 let refreshPausedUntil = 0;
+const monitoredFetch: typeof fetch = async (input, init) => {
+  try {
+    const response = await fetch(input, init);
+    if (response.status >= 500) reportNetworkRequestFailure();
+    else reportNetworkRequestSuccess();
+    return response;
+  } catch (error) {
+    reportNetworkRequestFailure(true);
+    throw error;
+  }
+};
+
 const sessionSafeFetch: typeof fetch = async (input, init) => {
   const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
-  if (!url.includes('/auth/v1/token') || !url.includes('grant_type=refresh_token')) return fetch(input, init);
+  if (!url.includes('/auth/v1/token') || !url.includes('grant_type=refresh_token')) return monitoredFetch(input, init);
 
   const keepSession = () => new Response(JSON.stringify({ message: 'Token refresh unavailable; session kept' }), { status: 503, headers: { 'Content-Type': 'application/json' } });
   if (Date.now() < refreshPausedUntil) return keepSession();
   try {
-    const response = await fetch(input, init);
+    const response = await monitoredFetch(input, init);
     if (response.ok) return response;
   } catch {
     // Network failure: fall through and keep the session.

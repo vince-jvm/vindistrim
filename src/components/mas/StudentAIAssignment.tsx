@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Card } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -6,6 +6,14 @@ import { Textarea } from '@/components/ui/textarea';
 import { Brain, Loader, AlertCircle, CheckCircle, Copy } from 'lucide-react';
 import assignmentService from '@/lib/assignmentService';
 import { schoolSupabase as supabase } from '@/lib/schoolSupabase';
+import { useNetwork } from '@/hooks/useNetwork';
+import { getCachedValue, setCachedValue } from '@/lib/offline/offlineStore';
+
+interface AssignmentDraft {
+  title: string;
+  description: string;
+  aiResponse: string;
+}
 
 interface StudentAIAssignmentProps {
   studentId: string;
@@ -18,6 +26,7 @@ export default function StudentAIAssignment({
   assignmentId,
   assignmentTitle,
 }: StudentAIAssignmentProps) {
+  const { network } = useNetwork();
   const [title, setTitle] = useState(assignmentTitle || '');
   const [description, setDescription] = useState('');
   const [aiResponse, setAiResponse] = useState('');
@@ -25,10 +34,44 @@ export default function StudentAIAssignment({
   const [error, setError] = useState('');
   const [success, setSuccess] = useState('');
   const [copied, setCopied] = useState(false);
+  const [draftRestored, setDraftRestored] = useState(false);
+  const draftKey = assignmentId || 'new-assignment';
+
+  useEffect(() => {
+    let active = true;
+    setDraftRestored(false);
+    void getCachedValue<AssignmentDraft>('education-assignment-draft', draftKey, studentId)
+      .then((draft) => {
+        if (!active || !draft) return;
+        setTitle(draft.title);
+        setDescription(draft.description);
+        setAiResponse(draft.aiResponse);
+      })
+      .catch((error) => console.error('Could not restore the assignment draft:', error))
+      .finally(() => { if (active) setDraftRestored(true); });
+    return () => { active = false; };
+  }, [draftKey, studentId]);
+
+  useEffect(() => {
+    if (!draftRestored || !studentId) return;
+    const timer = window.setTimeout(() => {
+      void setCachedValue(
+        'education-assignment-draft',
+        draftKey,
+        { title, description, aiResponse },
+        { ttlMs: 7 * 24 * 60 * 60 * 1000, userId: studentId },
+      ).catch((error) => console.error('Could not save the assignment draft offline:', error));
+    }, 500);
+    return () => window.clearTimeout(timer);
+  }, [aiResponse, description, draftKey, draftRestored, studentId, title]);
 
   const handleGenerateAI = async () => {
     if (!title.trim() || !description.trim()) {
       setError('Please fill in title and description');
+      return;
+    }
+    if (network.internetAvailable === false) {
+      setError('AI generation needs an internet connection. Your assignment draft is saved on this device.');
       return;
     }
 
@@ -112,6 +155,12 @@ Requirements:
       </div>
 
       <div className="space-y-4">
+        {network.internetAvailable === false && (
+          <div className="flex items-start gap-2 rounded border border-amber-800 bg-amber-900/20 p-3 text-amber-200">
+            <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
+            <span className="text-sm">Your draft is stored on this device. AI generation and assignment submission need an internet connection.</span>
+          </div>
+        )}
         {/* Title */}
         <div>
           <label className="block text-sm font-medium text-gray-300 mb-1">
@@ -163,7 +212,7 @@ Requirements:
         {/* Generate Button */}
         <Button
           onClick={handleGenerateAI}
-          disabled={isLoading || !title.trim() || !description.trim()}
+          disabled={isLoading || !title.trim() || !description.trim() || network.internetAvailable === false}
           className="w-full bg-blue-600 hover:bg-blue-700 disabled:bg-gray-600 flex items-center justify-center gap-2"
         >
           {isLoading ? (

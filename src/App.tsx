@@ -20,6 +20,54 @@ import LocalCameraCapture from "./components/mas/LocalCameraCapture";
 
 const queryClient = new QueryClient();
 
+function getSafeNotificationUrl(value: unknown): string | null {
+  if (typeof value !== 'string') return null;
+  let url: URL;
+  try {
+    url = new URL(value, window.location.origin);
+  } catch {
+    return null;
+  }
+  if (url.origin !== window.location.origin) return null;
+
+  const joinMatch = url.pathname.match(/^\/join\/([a-z0-9-]+)\/?$/i);
+  if (joinMatch) {
+    const tab = url.searchParams.get('tab');
+    return `/join/${joinMatch[1]}${tab === 'chat' || tab === 'prayers' ? `?tab=${tab}` : ''}`;
+  }
+
+  const watchMatch = url.pathname.match(/^\/watch\/([a-z0-9-]+)\/?$/i);
+  if (watchMatch) return `/watch/${watchMatch[1]}`;
+  const productMatch = url.pathname.match(/^\/products\/([a-z0-9._-]+)\/?$/i);
+  if (productMatch) return `/products/${productMatch[1]}`;
+  if (url.pathname !== '/') return null;
+
+  const view = url.searchParams.get('view');
+  if (view === 'viewer') {
+    const streamId = url.searchParams.get('stream');
+    return streamId && /^[a-z0-9-]+$/i.test(streamId)
+      ? `/?view=viewer&stream=${encodeURIComponent(streamId)}`
+      : null;
+  }
+  if (view === 'interactive-service') {
+    const roomCode = url.searchParams.get('room');
+    const tab = url.searchParams.get('tab');
+    return roomCode && /^[a-z0-9-]+$/i.test(roomCode)
+      ? `/join/${encodeURIComponent(roomCode)}${tab === 'chat' || tab === 'prayers' ? `?tab=${tab}` : ''}`
+      : null;
+  }
+  if (view === 'estore') {
+    const product = url.searchParams.get('product');
+    return product && /^[a-z0-9._-]+$/i.test(product)
+      ? `/?view=estore&product=${encodeURIComponent(product)}`
+      : '/?view=estore';
+  }
+  if (view === 'my-orders' || view === 'store-office' || view === 'live-streams') {
+    return `/?view=${view}`;
+  }
+  return null;
+}
+
 const App = () => {
   useEffect(() => {
     if (!Capacitor.isNativePlatform()) return;
@@ -30,18 +78,18 @@ const App = () => {
     void Promise.all([
       PushNotifications.addListener('pushNotificationReceived', (notification) => {
         const roomCode = notification.data?.roomCode;
+        const notificationUrl = getSafeNotificationUrl(notification.data?.url)
+          || (typeof roomCode === 'string' && /^[a-z0-9-]+$/i.test(roomCode) ? `/join/${roomCode}` : null);
         toast(notification.title || 'VindiStream', {
-          description: notification.body || 'A room you follow is live.',
-          ...(typeof roomCode === 'string' && /^[a-z0-9-]+$/i.test(roomCode)
-            ? { action: { label: 'Join', onClick: () => { window.location.assign(`/join/${roomCode}`); } } }
+          description: notification.body || 'A room you follow has new activity.',
+          ...(notificationUrl
+            ? { action: { label: 'Open', onClick: () => { window.location.assign(notificationUrl); } } }
             : {}),
         });
       }),
       PushNotifications.addListener('pushNotificationActionPerformed', ({ notification }) => {
-        const url = notification.data?.url;
-        if (typeof url === 'string' && /^\/join\/[a-z0-9-]+\/?$/i.test(url)) {
-          window.location.assign(url);
-        }
+        const notificationUrl = getSafeNotificationUrl(notification.data?.url);
+        if (notificationUrl) window.location.assign(notificationUrl);
       }),
     ]).then((registeredListeners) => {
       if (disposed) {

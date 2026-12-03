@@ -221,16 +221,6 @@ const CheckoutPage: React.FC = () => {
           resolvedStoreId = store?.id || null;
         }
 
-        let storeOwnerId: string | null = null;
-        if (resolvedStoreId) {
-          const { data: storeOwner } = await supabase
-            .from('stores')
-            .select('user_id')
-            .eq('id', resolvedStoreId)
-            .maybeSingle();
-          storeOwnerId = storeOwner?.user_id || null;
-        }
-
         const refPrefix = storeOrder.paymentMethod === 'mtn-momo' ? 'MTN' :
           storeOrder.paymentMethod === 'airtel-money' ? 'AIRTEL' :
           storeOrder.paymentMethod === 'zamtel-kwacha' ? 'ZAMTEL' :
@@ -241,7 +231,7 @@ const CheckoutPage: React.FC = () => {
           store_id: resolvedStoreId,
           store_name: storeOrder.store_name,
           currency: storeOrder.currency,
-          status: storeOrder.paymentMethod === 'card' ? 'paid' : 'pending',
+          status: 'pending',
           subtotal: storeOrder.subtotal,
           tax: storeOrder.tax,
           shipping: 0,
@@ -277,18 +267,6 @@ const CheckoutPage: React.FC = () => {
           throw itemsError;
         }
 
-        if (storeOwnerId) {
-          const notificationBody = `New order from ${address.name} at ${storeOrder.store_name}. Review it in your Store Office.`;
-          const { error: notificationError } = await supabase.from('notifications').insert({
-            user_id: storeOwnerId,
-            sender_id: user?.id || null,
-            type: 'order',
-            title: 'New marketplace order',
-            body: notificationBody,
-          });
-          if (notificationError) console.error('Order notification error:', notificationError);
-        }
-
         try {
           await supabase.functions.invoke('send-order-confirmation', {
             body: {
@@ -308,10 +286,29 @@ const CheckoutPage: React.FC = () => {
         } catch (emailErr) { console.error('Email error:', emailErr); }
       }
 
+      let notificationsDelayed = false;
+      try {
+        const { error: dispatchError } = await supabase.functions.invoke('process-notification-queue', {
+          body: { limit: 100 },
+        });
+        if (dispatchError) {
+          console.error('Could not immediately process order notifications:', dispatchError);
+          notificationsDelayed = true;
+        }
+      } catch (dispatchError) {
+        console.error('Could not immediately process order notifications:', dispatchError);
+        notificationsDelayed = true;
+      }
+
       setOrderIds(createdOrderIds);
       clearCart();
       setStep('confirmation');
-      toast({ title: 'Order placed!', description: 'Your order has been submitted successfully.' });
+      toast({
+        title: 'Order placed!',
+        description: notificationsDelayed
+          ? 'Your order was saved. Notifications may arrive shortly.'
+          : 'Your order has been submitted successfully.',
+      });
     } catch (err) {
       console.error(err);
       toast({ title: 'Error', description: 'Failed to place order. Please try again.' });
@@ -333,8 +330,8 @@ const CheckoutPage: React.FC = () => {
     return (
       <div className="min-h-screen bg-gray-950 pt-20 flex flex-col items-center justify-center text-center px-4">
         <div className="w-20 h-20 rounded-full bg-emerald-500/20 border border-emerald-500/30 flex items-center justify-center mb-6"><Check className="w-10 h-10 text-emerald-400" /></div>
-        <h1 className="text-3xl font-bold text-white mb-3">Order Confirmed!</h1>
-        <p className="text-gray-400 max-w-md mb-2">Thank you for your purchase. A confirmation email has been sent to {address.email}.</p>
+        <h1 className="text-3xl font-bold text-white mb-3">Order Submitted</h1>
+        <p className="text-gray-400 max-w-md mb-2">Thank you for your order. Track payment and fulfilment updates in My Orders as the store confirms them.</p>
         {orderIds.length > 0 && (
           <div className="text-sm text-gray-500 mb-2 space-y-1">
             {orderIds.map(id => <p key={id}>Order #{id.slice(0, 8).toUpperCase()}</p>)}

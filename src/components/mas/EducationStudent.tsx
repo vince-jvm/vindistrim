@@ -1,34 +1,60 @@
 import React, { useState, useEffect } from 'react';
 import { useAuth } from '@/contexts/AuthContext';
 import { useAppContext } from '@/contexts/AppContext';
+import { useNetwork } from '@/hooks/useNetwork';
 import { schoolSupabase as supabase } from '@/lib/schoolSupabase';
+import { getCachedValue, getOfflineFile, saveOfflineFile, setCachedValue } from '@/lib/offline/offlineStore';
 import { toast } from '@/components/ui/use-toast';
 import {
   BookOpen, Users, Video, Eye, Download, AlertCircle,
   Loader2, GraduationCap, FileText, PlayCircle
 } from 'lucide-react';
 
+interface EnrolledClass {
+  class_id: string;
+  classes: {
+    id: string;
+    name: string;
+    room_code: string | null;
+    teacher_id: string | null;
+    school_teacher_id: string | null;
+  };
+  users: { teacher_name: string };
+}
+
+interface StudyMaterial {
+  id: string;
+  title: string;
+  description: string | null;
+  file_path: string;
+  file_type: string | null;
+  created_at: string;
+}
+
 const EducationStudent: React.FC = () => {
   const { profile } = useAuth();
   const { setCurrentView } = useAppContext();
+  const { network, preferences } = useNetwork();
   const [loading, setLoading] = useState(true);
-  const [enrolledClasses, setEnrolledClasses] = useState<any[]>([]);
-  const [selectedClass, setSelectedClass] = useState<any>(null);
-  const [classMaterials, setClassMaterials] = useState<any[]>([]);
+  const [enrolledClasses, setEnrolledClasses] = useState<EnrolledClass[]>([]);
+  const [selectedClass, setSelectedClass] = useState<EnrolledClass | null>(null);
+  const [classMaterials, setClassMaterials] = useState<StudyMaterial[]>([]);
   const [liveSessions, setLiveSessions] = useState<any[]>([]);
+  const [offlineMaterialIds, setOfflineMaterialIds] = useState<Set<string>>(() => new Set());
 
   useEffect(() => {
     if (profile) {
-      fetchEnrolledClasses();
+      void fetchEnrolledClasses();
     }
-  }, [profile]);
+  }, [profile?.id, network.internetAvailable]);
 
   useEffect(() => {
     if (selectedClass) {
-      fetchClassMaterials();
-      fetchLiveSessions();
+      void fetchClassMaterials();
+      if (network.internetAvailable !== false) void fetchLiveSessions();
+      else setLiveSessions([]);
     }
-  }, [selectedClass]);
+  }, [selectedClass, network.internetAvailable]);
 
   const fetchEnrolledClasses = async () => {
     try {
@@ -42,9 +68,18 @@ const EducationStudent: React.FC = () => {
         return;
       }
 
-      const { data: memberRows } = await supabase
+      if (network.internetAvailable === false) {
+        const cachedClasses = await getCachedValue<EnrolledClass[]>('education-enrolled-classes', 'list', userId);
+        setEnrolledClasses(cachedClasses || []);
+        setSelectedClass(cachedClasses?.[0] || null);
+        setLoading(false);
+        return;
+      }
+
+      const { data: memberRows, error: memberError } = await supabase
         .from('class_members')
         .select('class_id, user_id, role');
+      if (memberError) throw memberError;
 
       (memberRows || []).forEach((row: any) => {
         if (row?.class_id && row.user_id === userId && (!row.role || row.role === 'student')) {
@@ -52,9 +87,10 @@ const EducationStudent: React.FC = () => {
         }
       });
 
-      const { data: modernEnrollmentRows } = await supabase
+      const { data: modernEnrollmentRows, error: enrollmentError } = await supabase
         .from('class_enrollments')
         .select('class_id, student_id, status, user_id');
+      if (enrollmentError) throw enrollmentError;
 
       (modernEnrollmentRows || []).forEach((row: any) => {
         const isStudentMatch = row.student_id === userId || row.user_id === userId;
@@ -72,10 +108,11 @@ const EducationStudent: React.FC = () => {
       }
 
       const classIdList = Array.from(classIds);
-      const { data: classRows } = await supabase
+      const { data: classRows, error: classError } = await supabase
         .from('classes')
         .select('id, name, room_code, teacher_id, school_teacher_id')
         .in('id', classIdList);
+      if (classError) throw classError;
 
       const mappedClasses = await Promise.all((classRows || []).map(async (classRow: any) => {
         let teacherName = 'Unknown';
@@ -90,7 +127,7 @@ const EducationStudent: React.FC = () => {
           teacherName = teacherProfile?.name || teacherName;
         }
 
-        if (!teacherProfile && classRow.school_teacher_id) {
+        if (teacherName === 'Unknown' && classRow.school_teacher_id) {
           const { data: schoolTeacher } = await supabase
             .from('school_teachers')
             .select('name')
@@ -116,12 +153,27 @@ const EducationStudent: React.FC = () => {
       }));
 
       setEnrolledClasses(mappedClasses);
+      await setCachedValue('education-enrolled-classes', 'list', mappedClasses, {
+        ttlMs: 24 * 60 * 60 * 1000,
+        userId,
+      }).catch((cacheError) => console.error('Could not cache enrolled classes:', cacheError));
       if (mappedClasses.length > 0 && !selectedClass) {
         setSelectedClass(mappedClasses[0]);
       }
       setLoading(false);
     } catch (err) {
       console.error('Failed to fetch enrolled classes:', err);
+      if (profile?.id) {
+        try {
+          const cachedClasses = await getCachedValue<EnrolledClass[]>('education-enrolled-classes', 'list', profile.id);
+          if (cachedClasses) {
+            setEnrolledClasses(cachedClasses);
+            setSelectedClass(cachedClasses[0] || null);
+          }
+        } catch (cacheError) {
+          console.error('Could not read cached enrolled classes:', cacheError);
+        }
+      }
       setLoading(false);
     }
   };
@@ -130,29 +182,54 @@ const EducationStudent: React.FC = () => {
     if (!selectedClass) return;
 
     try {
+      if (network.internetAvailable === false) {
+        const cachedMaterials = await getCachedValue<StudyMaterial[]>(
+          'education-class-materials',
+          selectedClass.class_id,
+          profile?.id || null,
+        );
+        setClassMaterials(cachedMaterials || []);
+        return;
+      }
       // Get the subject for this class
-      const { data: subject } = await supabase
+      const { data: subject, error: subjectError } = await supabase
         .from('class_subjects')
         .select('id')
         .eq('class_id', selectedClass.class_id)
         .limit(1)
         .single();
+      if (subjectError && subjectError.code !== 'PGRST116') throw subjectError;
 
       if (subject) {
         // Get materials for this subject
-        const { data: materials } = await supabase
+        const { data: materials, error: materialsError } = await supabase
           .from('subject_materials')
           .select('*')
           .eq('subject_id', subject.id)
           .order('created_at', { ascending: false });
+        if (materialsError) throw materialsError;
 
         setClassMaterials(materials || []);
+        await setCachedValue('education-class-materials', selectedClass.class_id, materials || [], {
+          ttlMs: 7 * 24 * 60 * 60 * 1000,
+          userId: profile?.id || null,
+        }).catch((cacheError) => console.error('Could not cache class materials:', cacheError));
       } else {
         setClassMaterials([]);
       }
     } catch (err) {
       console.error('Failed to fetch class materials:', err);
-      setClassMaterials([]);
+      try {
+        const cachedMaterials = await getCachedValue<StudyMaterial[]>(
+          'education-class-materials',
+          selectedClass.class_id,
+          profile?.id || null,
+        );
+        setClassMaterials(cachedMaterials || []);
+      } catch (cacheError) {
+        console.error('Could not read cached class materials:', cacheError);
+        setClassMaterials([]);
+      }
     }
   };
 
@@ -179,19 +256,47 @@ const EducationStudent: React.FC = () => {
     setCurrentView('interactive-service');
   };
 
-  const handleDownloadMaterial = async (material: any) => {
+  const handleDownloadMaterial = async (material: StudyMaterial) => {
     try {
-      const { data, error } = await supabase.storage
-        .from('subject-materials')
-        .download(material.file_path);
+      if (!profile?.id) throw new Error('Sign in before saving study material for offline use.');
+      const fileKey = `subject-material:${material.id}:${material.file_path}`;
+      let fileBlob: Blob;
+      let filename = material.title || 'study-material';
 
-      if (error) throw error;
+      if (network.internetAvailable === false) {
+        const offlineFile = await getOfflineFile(profile.id, fileKey);
+        if (!offlineFile) {
+          throw new Error('This material has not been saved on this device. Download it while online first.');
+        }
+        fileBlob = offlineFile.blob;
+        filename = offlineFile.name;
+      } else {
+        if (preferences.wifiOnlyDownloads && network.connectionType === 'cellular') {
+          throw new Error('This download is limited to Wi-Fi by your data settings.');
+        }
+        const { data, error } = await supabase.storage
+          .from('subject-materials')
+          .download(material.file_path);
+
+        if (error) throw error;
+        fileBlob = data;
+        try {
+          await saveOfflineFile(profile.id, fileKey, filename, data);
+          setOfflineMaterialIds((current) => new Set(current).add(material.id));
+        } catch (storageError) {
+          console.error('Study material download could not be cached for offline use:', storageError);
+          toast({
+            title: 'Downloaded, but not saved offline',
+            description: storageError instanceof Error ? storageError.message : 'Offline storage was unavailable.',
+          });
+        }
+      }
 
       // Create download link
-      const url = URL.createObjectURL(data);
+      const url = URL.createObjectURL(fileBlob);
       const a = document.createElement('a');
       a.href = url;
-      a.download = material.title;
+      a.download = filename;
       document.body.appendChild(a);
       a.click();
       document.body.removeChild(a);
@@ -199,16 +304,33 @@ const EducationStudent: React.FC = () => {
 
       toast({
         title: 'Download Started',
-        description: `${material.title} is being downloaded.`,
+        description: network.internetAvailable === false
+          ? `${filename} was opened from this device.`
+          : `${filename} is being downloaded and saved for offline study.`,
       });
-    } catch (err: any) {
+    } catch (err) {
       toast({
         title: 'Download Failed',
-        description: err.message,
+        description: err instanceof Error ? err.message : 'Could not download study material.',
         variant: 'destructive',
       });
     }
   };
+
+  useEffect(() => {
+    if (!profile?.id || classMaterials.length === 0) {
+      setOfflineMaterialIds(new Set());
+      return;
+    }
+    let active = true;
+    void Promise.all(classMaterials.map(async (material) => {
+      const key = `subject-material:${material.id}:${material.file_path}`;
+      return (await getOfflineFile(profile.id, key)) ? material.id : null;
+    })).then((ids) => {
+      if (active) setOfflineMaterialIds(new Set(ids.filter((id): id is string => Boolean(id))));
+    }).catch((error) => console.error('Could not check offline study materials:', error));
+    return () => { active = false; };
+  }, [classMaterials, profile?.id]);
 
   if (loading) {
     return (
@@ -358,6 +480,9 @@ const EducationStudent: React.FC = () => {
                                 <p className="text-xs text-gray-500">
                                   {material.file_type?.toUpperCase()} • {new Date(material.created_at).toLocaleDateString()}
                                 </p>
+                                {offlineMaterialIds.has(material.id) && (
+                                  <p className="mt-1 text-[11px] font-medium text-emerald-400">Saved for offline study</p>
+                                )}
                               </div>
                             </div>
                             <button

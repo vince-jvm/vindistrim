@@ -44,6 +44,7 @@ const PrayerRequests: React.FC = () => {
       const { data, error } = await supabase
         .from('prayer_requests')
         .select('*')
+        .is('room_code', null)
         .order('created_at', { ascending: false })
         .limit(100);
 

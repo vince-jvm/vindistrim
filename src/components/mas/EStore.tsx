@@ -3,6 +3,8 @@ import { supabase } from '@/lib/supabase';
 import { useCart } from '@/contexts/CartContext';
 import { useAuth } from '@/contexts/AuthContext';
 import { useAppContext } from '@/contexts/AppContext';
+import { useNetwork } from '@/hooks/useNetwork';
+import { getCachedValue, setCachedValue } from '@/lib/offline/offlineStore';
 import { useLocation, useNavigate, useParams } from 'react-router-dom';
 import { useBrandingSettings } from '@/lib/branding';
 import {
@@ -43,10 +45,61 @@ interface Collection {
   handle: string;
   description: string;
 }
+
+type StoreSubscriptionPreferences = {
+  subscribed: boolean;
+  new_arrivals: boolean;
+  special_offers: boolean;
+  flash_sales: boolean;
+  combos: boolean;
+  back_in_stock: boolean;
+  price_drops: boolean;
+  announcements: boolean;
+};
+
+const readMarketplaceCache = async <T,>(namespace: string, key: string): Promise<T | null> => {
+  try {
+    return await getCachedValue<T>(namespace, key);
+  } catch (error) {
+    console.error(`Could not read cached Marketplace ${namespace}:`, error);
+    return null;
+  }
+};
+
+const writeMarketplaceCache = async <T,>(namespace: string, key: string, value: T): Promise<void> => {
+  try {
+    await setCachedValue(namespace, key, value, { ttlMs: 24 * 60 * 60 * 1000 });
+  } catch (error) {
+    console.error(`Could not cache Marketplace ${namespace}:`, error);
+  }
+};
+
+const emptyStoreSubscriptionPreferences: StoreSubscriptionPreferences = {
+  subscribed: false,
+  new_arrivals: false,
+  special_offers: false,
+  flash_sales: false,
+  combos: false,
+  back_in_stock: false,
+  price_drops: false,
+  announcements: false,
+};
+
+const storeAlertOptions: Array<{ key: keyof StoreSubscriptionPreferences; label: string }> = [
+  { key: 'new_arrivals', label: 'New arrivals' },
+  { key: 'special_offers', label: 'Special offers' },
+  { key: 'flash_sales', label: 'Flash sales' },
+  { key: 'combos', label: 'Product combos' },
+  { key: 'back_in_stock', label: 'Back in stock' },
+  { key: 'price_drops', label: 'Price drops' },
+  { key: 'announcements', label: 'Store announcements' },
+];
+
 const EStore: React.FC = () => {
 
   const { setCurrentView, setShowAuthModal } = useAppContext();
-  const { isAuthenticated, signOut } = useAuth();
+  const { user, isAuthenticated, signOut } = useAuth();
+  const { network, preferences: dataUsagePreferences } = useNetwork();
   const { branding } = useBrandingSettings();
   const { cart, addToCart, removeFromCart, updateQuantity, cartCount, cartTotal, clearCart } = useCart();
   const { productHandle } = useParams<{ productHandle?: string }>();
@@ -74,6 +127,12 @@ const EStore: React.FC = () => {
   const [activeMarketplaceTab, setActiveMarketplaceTab] = useState<'home' | 'wishlist'>('home');
   const [wishlistIds, setWishlistIds] = useState<Set<string>>(() => new Set());
   const [showAllCategories, setShowAllCategories] = useState(false);
+  const [storeSubscription, setStoreSubscription] = useState<StoreSubscriptionPreferences | null>(null);
+  const [storeAlertPreferences, setStoreAlertPreferences] = useState(emptyStoreSubscriptionPreferences);
+  const [productAlertPreferences, setProductAlertPreferences] = useState({ back_in_stock: false, price_drops: false });
+  const [storeAlertPanelOpen, setStoreAlertPanelOpen] = useState(false);
+  const [savingStoreAlerts, setSavingStoreAlerts] = useState(false);
+  const [savingProductAlerts, setSavingProductAlerts] = useState(false);
   const variantSizes = [...new Set((selectedProduct?.variants || []).map((variant: any) => String(variant.option1 || '').trim()).filter(Boolean))];
   const variantColors = [...new Set((selectedProduct?.variants || []).map((variant: any) => String(variant.option2 || '').trim()).filter(Boolean))];
   const sizes = variantSizes.length > 0
@@ -125,24 +184,45 @@ const EStore: React.FC = () => {
 
 
   const fetchCollections = useCallback(async () => {
-    const { data } = await supabase.from('ecom_collections').select('*').eq('is_visible', true);
-    setCollections(data || []);
-  }, []);
+    try {
+      if (network.internetAvailable === false) {
+        setCollections(await readMarketplaceCache<Collection[]>('marketplace-collections', 'visible') || []);
+        return;
+      }
+      const { data, error } = await supabase.from('ecom_collections').select('*').eq('is_visible', true);
+      if (error) throw error;
+      const fetchedCollections = data || [];
+      setCollections(fetchedCollections);
+      await writeMarketplaceCache('marketplace-collections', 'visible', fetchedCollections);
+    } catch (error) {
+      console.error('Could not load Marketplace collections:', error);
+      setCollections(await readMarketplaceCache<Collection[]>('marketplace-collections', 'visible') || []);
+    }
+  }, [network.internetAvailable]);
 
   const fetchProducts = useCallback(async (collectionHandle?: string) => {
     setLoading(true);
+    const cacheKey = collectionHandle || 'all-products';
     try {
+      if (network.internetAvailable === false) {
+        setProducts(await readMarketplaceCache<Product[]>('marketplace-products', cacheKey) || []);
+        return;
+      }
       let fetchedProducts: Product[] = [];
       if (collectionHandle && collectionHandle !== 'all-products') {
-        const { data: col } = await supabase.from('ecom_collections').select('*').eq('handle', collectionHandle).single();
+        const { data: col, error: collectionError } = await supabase.from('ecom_collections').select('*').eq('handle', collectionHandle).single();
+        if (collectionError) throw collectionError;
         if (!col) { setProducts([]); setLoading(false); return; }
-        const { data: links } = await supabase.from('ecom_product_collections').select('product_id, position').eq('collection_id', col.id).order('position');
+        const { data: links, error: linksError } = await supabase.from('ecom_product_collections').select('product_id, position').eq('collection_id', col.id).order('position');
+        if (linksError) throw linksError;
         if (!links || links.length === 0) { setProducts([]); setLoading(false); return; }
         const ids = links.map(l => l.product_id);
-        const { data: prods } = await supabase.from('ecom_products').select('*').in('id', ids).eq('status', 'active');
+        const { data: prods, error: productsError } = await supabase.from('ecom_products').select('*').in('id', ids).eq('status', 'active');
+        if (productsError) throw productsError;
         fetchedProducts = ids.map(id => prods?.find(p => p.id === id)).filter(Boolean) as Product[];
       } else {
-        const { data } = await supabase.from('ecom_products').select('*').eq('status', 'active').order('created_at', { ascending: false });
+        const { data, error } = await supabase.from('ecom_products').select('*').eq('status', 'active').order('created_at', { ascending: false });
+        if (error) throw error;
         fetchedProducts = (data || []) as Product[];
       }
 
@@ -160,12 +240,158 @@ const EStore: React.FC = () => {
         }));
       }
       setProducts(fetchedProducts);
-    } catch (err) { console.error(err); }
-    setLoading(false);
-  }, []);
+      await writeMarketplaceCache('marketplace-products', cacheKey, fetchedProducts);
+    } catch (error) {
+      console.error('Could not load Marketplace products:', error);
+      setProducts(await readMarketplaceCache<Product[]>('marketplace-products', cacheKey) || []);
+    } finally {
+      setLoading(false);
+    }
+  }, [network.internetAvailable]);
 
   useEffect(() => { fetchCollections(); }, [fetchCollections]);
   useEffect(() => { fetchProducts(selectedCollection); }, [selectedCollection, fetchProducts]);
+
+  const alertProductId = selectedProduct?.id;
+  const alertStoreId = selectedProduct?.store_id;
+  useEffect(() => {
+    let active = true;
+    setStoreSubscription(null);
+    setStoreAlertPreferences(emptyStoreSubscriptionPreferences);
+    setProductAlertPreferences({ back_in_stock: false, price_drops: false });
+    setStoreAlertPanelOpen(false);
+
+    if (!user?.id || !alertProductId) return () => { active = false; };
+
+    const loadAlertPreferences = async () => {
+      try {
+        const [storeResult, productResult] = await Promise.all([
+          alertStoreId
+            ? supabase.from('store_customer_subscriptions')
+              .select('subscribed,new_arrivals,special_offers,flash_sales,combos,back_in_stock,price_drops,announcements')
+              .eq('store_id', alertStoreId)
+              .eq('user_id', user.id)
+              .maybeSingle()
+            : Promise.resolve({ data: null, error: null }),
+          supabase.from('product_notification_subscriptions')
+            .select('back_in_stock,price_drops')
+            .eq('product_id', alertProductId)
+            .eq('user_id', user.id)
+            .maybeSingle(),
+        ]);
+        if (storeResult.error) throw storeResult.error;
+        if (productResult.error) throw productResult.error;
+        if (!active) return;
+        const storePreferences = storeResult.data as StoreSubscriptionPreferences | null;
+        setStoreSubscription(storePreferences);
+        setStoreAlertPreferences(storePreferences || emptyStoreSubscriptionPreferences);
+        setProductAlertPreferences({
+          back_in_stock: Boolean(productResult.data?.back_in_stock),
+          price_drops: Boolean(productResult.data?.price_drops),
+        });
+      } catch (error) {
+        console.error('Could not load Marketplace notification preferences:', error);
+        toast({
+          title: 'Could not load alert preferences',
+          description: error instanceof Error ? error.message : 'Please try again.',
+          variant: 'destructive',
+        });
+      }
+    };
+
+    void loadAlertPreferences();
+    return () => { active = false; };
+  }, [alertProductId, alertStoreId, user?.id]);
+
+  const saveStoreAlertPreferences = async () => {
+    if (!user?.id || !selectedProduct?.store_id) {
+      setShowAuthModal(true);
+      return;
+    }
+    setSavingStoreAlerts(true);
+    const preferences = { ...storeAlertPreferences, subscribed: true };
+    const query = storeSubscription
+      ? supabase.from('store_customer_subscriptions')
+        .update({ ...preferences, opted_out_at: null, updated_at: new Date().toISOString() })
+        .eq('store_id', selectedProduct.store_id)
+        .eq('user_id', user.id)
+      : supabase.from('store_customer_subscriptions')
+        .insert({ ...preferences, store_id: selectedProduct.store_id, user_id: user.id });
+    const { error } = await query;
+    if (error) {
+      toast({ title: 'Could not save store alerts', description: error.message, variant: 'destructive' });
+    } else {
+      setStoreSubscription(preferences);
+      setStoreAlertPreferences(preferences);
+      setStoreAlertPanelOpen(false);
+      toast({ title: 'Store alerts saved', description: 'You can change these preferences at any time.' });
+    }
+    setSavingStoreAlerts(false);
+  };
+
+  const unfollowStore = async () => {
+    if (!user?.id || !selectedProduct?.store_id) return;
+    const { error } = await supabase.from('store_customer_subscriptions')
+      .update({ subscribed: false, opted_out_at: new Date().toISOString(), updated_at: new Date().toISOString() })
+      .eq('store_id', selectedProduct.store_id)
+      .eq('user_id', user.id);
+    if (error) {
+      toast({ title: 'Could not unfollow store', description: error.message, variant: 'destructive' });
+    } else {
+      setStoreSubscription((current) => current ? { ...current, subscribed: false } : current);
+      setStoreAlertPreferences((current) => ({ ...current, subscribed: false }));
+      setStoreAlertPanelOpen(false);
+      toast({ title: 'Store unfollowed' });
+    }
+  };
+
+  const saveProductAlertPreferences = async () => {
+    if (!user?.id || !selectedProduct) {
+      setShowAuthModal(true);
+      return;
+    }
+    setSavingProductAlerts(true);
+    const { data: existing, error: lookupError } = await supabase.from('product_notification_subscriptions')
+      .select('id')
+      .eq('product_id', selectedProduct.id)
+      .eq('user_id', user.id)
+      .maybeSingle();
+    if (lookupError) {
+      toast({ title: 'Could not save product alerts', description: lookupError.message, variant: 'destructive' });
+      setSavingProductAlerts(false);
+      return;
+    }
+    if (!productAlertPreferences.back_in_stock && !productAlertPreferences.price_drops) {
+      if (existing) {
+        const { error } = await supabase.from('product_notification_subscriptions')
+          .delete()
+          .eq('product_id', selectedProduct.id)
+          .eq('user_id', user.id);
+        if (error) {
+          toast({ title: 'Could not remove product alerts', description: error.message, variant: 'destructive' });
+          setSavingProductAlerts(false);
+          return;
+        }
+      }
+      toast({ title: 'Product alerts turned off' });
+      setSavingProductAlerts(false);
+      return;
+    }
+    const query = existing
+      ? supabase.from('product_notification_subscriptions')
+        .update({ ...productAlertPreferences, updated_at: new Date().toISOString() })
+        .eq('product_id', selectedProduct.id)
+        .eq('user_id', user.id)
+      : supabase.from('product_notification_subscriptions')
+        .insert({ ...productAlertPreferences, product_id: selectedProduct.id, user_id: user.id });
+    const { error } = await query;
+    if (error) {
+      toast({ title: 'Could not save product alerts', description: error.message, variant: 'destructive' });
+    } else {
+      toast({ title: 'Product alerts saved' });
+    }
+    setSavingProductAlerts(false);
+  };
 
   const filteredProducts = products.filter(p => {
     if (!searchQuery) return true;
@@ -343,12 +569,112 @@ const EStore: React.FC = () => {
                   </p>
                 )}
                 {selectedProduct.store && (
-                  <p className="mt-2 text-sm text-gray-400">
-                    Sold by <span className="font-medium text-gray-200">{selectedProduct.store.name}</span>
-                    {selectedProduct.store.category && ` · ${STORE_CATEGORIES.find(category => category.value === selectedProduct.store?.category)?.label || selectedProduct.store.category}`}
-                    {selectedProduct.store.country && ` · ${selectedProduct.store.country}`}
-                  </p>
+                  <>
+                    <p className="mt-2 text-sm text-gray-400">
+                      Sold by <span className="font-medium text-gray-200">{selectedProduct.store.name}</span>
+                      {selectedProduct.store.category && ` · ${STORE_CATEGORIES.find(category => category.value === selectedProduct.store?.category)?.label || selectedProduct.store.category}`}
+                      {selectedProduct.store.country && ` · ${selectedProduct.store.country}`}
+                    </p>
+                    <div className="mt-4 rounded-xl border border-gray-800 bg-gray-900/70 p-4">
+                      <div className="flex flex-wrap items-center justify-between gap-3">
+                        <div>
+                          <p className="text-sm font-semibold text-white">Store updates</p>
+                          <p className="mt-1 text-xs text-gray-400">Choose which updates you want from {selectedProduct.store.name}.</p>
+                        </div>
+                        <div className="flex items-center gap-2">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              if (!user?.id) {
+                                setShowAuthModal(true);
+                                return;
+                              }
+                              setStoreAlertPanelOpen((open) => !open);
+                            }}
+                            className="rounded-lg border border-purple-500/40 px-3 py-2 text-xs font-semibold text-purple-200 hover:bg-purple-500/10"
+                          >
+                            {storeSubscription?.subscribed ? 'Manage alerts' : 'Follow store'}
+                          </button>
+                          {storeSubscription?.subscribed && (
+                            <button
+                              type="button"
+                              onClick={() => void unfollowStore()}
+                              className="rounded-lg px-2 py-2 text-xs font-semibold text-gray-400 hover:text-white"
+                            >
+                              Unfollow
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                      {storeAlertPanelOpen && (
+                        <div className="mt-4 border-t border-gray-800 pt-4">
+                          <div className="grid sm:grid-cols-2 gap-3">
+                            {storeAlertOptions.map((option) => (
+                              <label key={option.key} className="flex items-center gap-2 text-sm text-gray-300">
+                                <input
+                                  type="checkbox"
+                                  checked={storeAlertPreferences[option.key]}
+                                  onChange={(event) => setStoreAlertPreferences((current) => ({
+                                    ...current,
+                                    [option.key]: event.target.checked,
+                                  }))}
+                                  className="accent-purple-500"
+                                />
+                                {option.label}
+                              </label>
+                            ))}
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => void saveStoreAlertPreferences()}
+                            disabled={savingStoreAlerts}
+                            className="mt-4 rounded-lg bg-purple-600 px-4 py-2 text-sm font-semibold text-white hover:bg-purple-500 disabled:opacity-60"
+                          >
+                            {savingStoreAlerts ? 'Saving...' : 'Save store alerts'}
+                          </button>
+                        </div>
+                      )}
+                    </div>
+                  </>
                 )}
+                <div className="mt-4 rounded-xl border border-gray-800 bg-gray-900/70 p-4">
+                  <p className="text-sm font-semibold text-white">Product alerts</p>
+                  <p className="mt-1 text-xs text-gray-400">Get an alert when availability or pricing changes.</p>
+                  <div className="mt-3 flex flex-wrap gap-x-5 gap-y-2">
+                    <label className="flex items-center gap-2 text-sm text-gray-300">
+                      <input
+                        type="checkbox"
+                        checked={productAlertPreferences.back_in_stock}
+                        onChange={(event) => setProductAlertPreferences((current) => ({
+                          ...current,
+                          back_in_stock: event.target.checked,
+                        }))}
+                        className="accent-purple-500"
+                      />
+                      Back in stock
+                    </label>
+                    <label className="flex items-center gap-2 text-sm text-gray-300">
+                      <input
+                        type="checkbox"
+                        checked={productAlertPreferences.price_drops}
+                        onChange={(event) => setProductAlertPreferences((current) => ({
+                          ...current,
+                          price_drops: event.target.checked,
+                        }))}
+                        className="accent-purple-500"
+                      />
+                      Price drops
+                    </label>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => void saveProductAlertPreferences()}
+                    disabled={savingProductAlerts}
+                    className="mt-4 rounded-lg border border-gray-700 px-4 py-2 text-sm font-semibold text-gray-200 hover:bg-gray-800 disabled:opacity-60"
+                  >
+                    {savingProductAlerts ? 'Saving...' : 'Save product alerts'}
+                  </button>
+                </div>
                 <div className="flex items-center gap-2 mt-2">
                   <Truck className="w-4 h-4 text-emerald-400" />
                   <span className="text-sm text-emerald-400 font-medium">Free Delivery Nationwide</span>
@@ -716,7 +1042,8 @@ const EStore: React.FC = () => {
                     <article key={product.id} onClick={() => void openProduct(product)}
                       className="group relative flex cursor-pointer items-center gap-3 rounded-2xl border border-slate-200 bg-white p-3 shadow-sm transition hover:-translate-y-0.5 hover:border-indigo-200 hover:shadow-md sm:block sm:overflow-hidden sm:p-0">
                       <div className="relative h-20 w-20 shrink-0 overflow-hidden rounded-xl bg-slate-50 sm:h-auto sm:w-full sm:rounded-none sm:aspect-[1.25]">
-                        <img src={product.images?.[0] || '/placeholder.svg'} alt={product.name}
+                        <img src={dataUsagePreferences.loadImages ? (product.images?.[0] || '/placeholder.svg') : '/placeholder.svg'} alt={product.name}
+                          loading="lazy" decoding="async"
                           className="h-full w-full object-contain p-2 transition-transform duration-300 group-hover:scale-105 sm:p-5" />
                         {product.tags?.includes('featured') && (
                           <span className="absolute left-2 top-2 hidden rounded-full bg-amber-100 px-2 py-1 text-[9px] font-bold uppercase tracking-wide text-amber-800 sm:inline-flex">Featured</span>

@@ -6,72 +6,11 @@ const corsHeaders = {
   "Access-Control-Allow-Methods": "POST, OPTIONS",
 };
 
-const encoder = new TextEncoder();
-
-interface FirebaseServiceAccount {
-  project_id: string;
-  client_email: string;
-  private_key: string;
-}
-
 function jsonResponse(body: unknown, status = 200): Response {
   return new Response(JSON.stringify(body), {
     status,
     headers: { ...corsHeaders, "Content-Type": "application/json" },
   });
-}
-
-function base64UrlEncode(value: Uint8Array): string {
-  let binary = "";
-  value.forEach((byte) => { binary += String.fromCharCode(byte); });
-  return btoa(binary).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/g, "");
-}
-
-async function getFirebaseAccessToken(account: FirebaseServiceAccount): Promise<string> {
-  const privateKey = account.private_key.replace(/\\n/g, "\n");
-  const keyContents = privateKey
-    .replace("-----BEGIN PRIVATE KEY-----", "")
-    .replace("-----END PRIVATE KEY-----", "")
-    .replace(/\s/g, "");
-  const keyBytes = Uint8Array.from(atob(keyContents), (character) => character.charCodeAt(0));
-  const signingKey = await crypto.subtle.importKey(
-    "pkcs8",
-    keyBytes,
-    { name: "RSASSA-PKCS1-v1_5", hash: "SHA-256" },
-    false,
-    ["sign"],
-  );
-
-  const now = Math.floor(Date.now() / 1000);
-  const header = base64UrlEncode(encoder.encode(JSON.stringify({ alg: "RS256", typ: "JWT" })));
-  const claims = base64UrlEncode(encoder.encode(JSON.stringify({
-    iss: account.client_email,
-    scope: "https://www.googleapis.com/auth/firebase.messaging",
-    aud: "https://oauth2.googleapis.com/token",
-    iat: now,
-    exp: now + 3600,
-  })));
-  const unsignedToken = `${header}.${claims}`;
-  const signature = new Uint8Array(await crypto.subtle.sign(
-    "RSASSA-PKCS1-v1_5",
-    signingKey,
-    encoder.encode(unsignedToken),
-  ));
-  const assertion = `${unsignedToken}.${base64UrlEncode(signature)}`;
-
-  const response = await fetch("https://oauth2.googleapis.com/token", {
-    method: "POST",
-    headers: { "Content-Type": "application/x-www-form-urlencoded" },
-    body: new URLSearchParams({
-      grant_type: "urn:ietf:params:oauth:grant-type:jwt-bearer",
-      assertion,
-    }),
-  });
-  const result = await response.json();
-  if (!response.ok || typeof result.access_token !== "string") {
-    throw new Error(result.error_description || result.error || "Firebase authentication failed.");
-  }
-  return result.access_token;
 }
 
 Deno.serve(async (request) => {
@@ -93,7 +32,7 @@ Deno.serve(async (request) => {
   const { data: { user }, error: authError } = await userClient.auth.getUser();
   if (authError || !user) return jsonResponse({ error: "Authentication is required." }, 401);
 
-  const serviceClient = createClient(supabaseUrl, serviceRoleKey);
+  const db = createClient(supabaseUrl, serviceRoleKey);
   let claimedRoomId: string | null = null;
   let claimedSessionId: string | null = null;
 
@@ -102,6 +41,7 @@ Deno.serve(async (request) => {
     if (!body || typeof body !== "object") {
       return jsonResponse({ error: "A JSON request body is required." }, 400);
     }
+
     const roomId = typeof body.roomId === "string" ? body.roomId : "";
     const liveSessionId = typeof body.liveSessionId === "string" ? body.liveSessionId : "";
     const uuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
@@ -109,7 +49,7 @@ Deno.serve(async (request) => {
       return jsonResponse({ error: "A valid room and live session are required." }, 400);
     }
 
-    const { data: room, error: roomError } = await serviceClient
+    const { data: room, error: roomError } = await db
       .from("interactive_service_rooms")
       .select("id,room_code,title,host_id,is_active,is_permanent,live_session_id")
       .eq("id", roomId)
@@ -121,148 +61,112 @@ Deno.serve(async (request) => {
       return jsonResponse({ error: "This permanent room is not live in the requested session." }, 409);
     }
 
-    const serviceAccountJson = Deno.env.get("FCM_SERVICE_ACCOUNT_JSON");
-    if (!serviceAccountJson) {
-      throw new Error("FCM_SERVICE_ACCOUNT_JSON is not configured for this Supabase function.");
-    }
-    const serviceAccount = JSON.parse(serviceAccountJson) as FirebaseServiceAccount;
-    if (!serviceAccount.project_id || !serviceAccount.client_email || !serviceAccount.private_key) {
-      throw new Error("FCM_SERVICE_ACCOUNT_JSON is missing required Firebase service-account fields.");
-    }
-    const accessToken = await getFirebaseAccessToken(serviceAccount);
-
-    const { data: claimed, error: claimError } = await serviceClient.rpc(
+    const { data: claimed, error: claimError } = await db.rpc(
       "claim_interactive_service_room_live_notification",
       { p_room_id: room.id, p_live_session_id: liveSessionId },
     );
     if (claimError) throw claimError;
-    if (!claimed) {
-      return jsonResponse({ success: true, duplicate: true, sent: 0, failed: 0 });
-    }
+    if (!claimed) return jsonResponse({ success: true, duplicate: true, queued: 0 });
+
     claimedRoomId = room.id;
     claimedSessionId = liveSessionId;
 
-    const { data: subscriptions, error: subscriptionError } = await serviceClient
+    const { data: subscriptions, error: subscriptionsError } = await db
       .from("interactive_service_room_subscriptions")
       .select("user_id")
-      .eq("room_id", room.id);
-    if (subscriptionError) throw subscriptionError;
+      .eq("room_id", room.id)
+      .neq("user_id", user.id);
+    if (subscriptionsError) throw subscriptionsError;
 
-    const userIds = [...new Set((subscriptions || []).map((subscription) => subscription.user_id))];
-    if (userIds.length === 0) {
-      const { error } = await serviceClient.from("interactive_service_room_live_notification_events")
+    const recipientIds = [...new Set((subscriptions || []).map((subscription) => subscription.user_id))];
+    if (recipientIds.length === 0) {
+      const { error } = await db.from("interactive_service_room_live_notification_events")
         .update({ status: "sent", updated_at: new Date().toISOString() })
         .eq("room_id", room.id)
         .eq("live_session_id", liveSessionId);
       if (error) throw error;
-      return jsonResponse({ success: true, subscribers: 0, devices: 0, sent: 0, failed: 0 });
+      return jsonResponse({ success: true, subscribers: 0, queued: 0 });
     }
 
-    const { data: devices, error: devicesError } = await serviceClient
-      .from("mobile_push_tokens")
-      .select("token")
-      .in("user_id", userIds);
-    if (devicesError) throw devicesError;
+    const title = `${room.title || "Permanent room"} is live`;
+    const message = "Tap to join the meeting.";
+    const actionUrl = `/join/${encodeURIComponent(room.room_code)}`;
+    const deliveries = recipientIds.map((recipientId) => ({
+      recipient_id: recipientId,
+      channel: "android_push",
+      payload: {
+        title,
+        body: message,
+        url: actionUrl,
+      },
+    }));
 
-    const tokens = [...new Set((devices || []).map((device) => device.token))];
-    if (tokens.length === 0) {
-      const { error } = await serviceClient.from("interactive_service_room_live_notification_events")
-        .update({ status: "sent", updated_at: new Date().toISOString() })
-        .eq("room_id", room.id)
-        .eq("live_session_id", liveSessionId);
-      if (error) throw error;
-      return jsonResponse({ success: true, subscribers: userIds.length, devices: 0, sent: 0, failed: 0 });
+    const { data: queuedEvent, error: enqueueError } = await db.rpc("enqueue_notification_event", {
+      p_event_type: "ROOM_LIVE_STARTED",
+      p_idempotency_key: `room_live:${room.id}:${liveSessionId}`,
+      p_actor_id: user.id,
+      p_resource_type: "interactive_room",
+      p_resource_id: room.id,
+      p_title: title,
+      p_message: message,
+      p_action_url: actionUrl,
+      p_image_url: null,
+      p_metadata: { room_code: room.room_code, room_id: room.id, live_session_id: liveSessionId },
+      p_deliveries: deliveries,
+    });
+    if (enqueueError) throw enqueueError;
+
+    const notificationEventId = Array.isArray(queuedEvent) ? queuedEvent[0]?.event_id : null;
+    if (!notificationEventId) throw new Error("The room-live notification was not queued.");
+
+    const workerResponse = await fetch(`${supabaseUrl}/functions/v1/process-notification-queue`, {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${serviceRoleKey}`,
+        apikey: serviceRoleKey,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({ limit: 200, eventId: notificationEventId }),
+    });
+    if (!workerResponse.ok) {
+      throw new Error("The notification queue could not be processed immediately.");
     }
 
-    const staleTokens: string[] = [];
-    let sent = 0;
-    let failed = 0;
-    for (let index = 0; index < tokens.length; index += 25) {
-      const batch = tokens.slice(index, index + 25);
-      const results = await Promise.all(batch.map(async (token) => {
-        try {
-          const response = await fetch(
-            `https://fcm.googleapis.com/v1/projects/${encodeURIComponent(serviceAccount.project_id)}/messages:send`,
-            {
-              method: "POST",
-              headers: {
-                Authorization: `Bearer ${accessToken}`,
-                "Content-Type": "application/json",
-              },
-              body: JSON.stringify({
-                message: {
-                  token,
-                  notification: {
-                    title: `${room.title || "Permanent room"} is live`,
-                    body: "Tap to join the meeting.",
-                  },
-                  data: {
-                    url: `/join/${room.room_code}`,
-                    roomCode: room.room_code,
-                  },
-                  android: { priority: "HIGH" },
-                  apns: { payload: { aps: { sound: "default" } } },
-                },
-              }),
-            },
-          );
-          const responseBody = await response.json().catch(() => ({}));
-          if (response.ok) return { sent: true, stale: false };
+    const { data: queueRows, error: queueError } = await db
+      .from("notification_queue")
+      .select("status")
+      .eq("event_id", notificationEventId)
+      .eq("channel", "android_push");
+    if (queueError) throw queueError;
+    const sent = (queueRows || []).filter((row) => row.status === "sent").length;
+    const failed = (queueRows || []).filter((row) => row.status === "failed").length;
 
-          const errorCode = responseBody.error?.details?.find(
-            (detail: { errorCode?: string }) => detail.errorCode === "UNREGISTERED",
-          )?.errorCode;
-          return { sent: false, stale: response.status === 404 || errorCode === "UNREGISTERED" };
-        } catch (error) {
-          console.error("FCM request failed:", error);
-          return { sent: false, stale: false };
-        }
-      }));
-
-      results.forEach((result, batchIndex) => {
-        if (result.sent) {
-          sent += 1;
-        } else {
-          failed += 1;
-          if (result.stale) staleTokens.push(batch[batchIndex]);
-        }
-      });
-    }
-
-    if (staleTokens.length > 0) {
-      const { error } = await serviceClient.from("mobile_push_tokens").delete().in("token", staleTokens);
-      if (error) console.error("Could not remove expired mobile push tokens:", error);
-    }
-
-    const status = sent === 0 && failed > 0 ? "failed" : "sent";
-    const { error: eventUpdateError } = await serviceClient
-      .from("interactive_service_room_live_notification_events")
+    const { error: eventUpdateError } = await db.from("interactive_service_room_live_notification_events")
       .update({
-        status,
+        status: "sent",
         sent_count: sent,
         failed_count: failed,
-        error_message: failed > 0 ? "Some mobile devices did not accept the notification." : null,
+        error_message: failed > 0 ? "Some notifications remain queued for retry." : null,
         updated_at: new Date().toISOString(),
       })
       .eq("room_id", room.id)
       .eq("live_session_id", liveSessionId);
     if (eventUpdateError) throw eventUpdateError;
 
-    return jsonResponse({ success: true, subscribers: userIds.length, devices: tokens.length, sent, failed });
+    return jsonResponse({ success: true, subscribers: recipientIds.length, queued: deliveries.length, sent, failed });
   } catch (error) {
     if (claimedRoomId && claimedSessionId) {
-      const { error: updateError } = await serviceClient
-        .from("interactive_service_room_live_notification_events")
+      const { error: updateError } = await db.from("interactive_service_room_live_notification_events")
         .update({
           status: "failed",
-          error_message: error instanceof Error ? error.message.slice(0, 1000) : "Notification delivery failed.",
+          error_message: error instanceof Error ? error.message : "Notification processing failed.",
           updated_at: new Date().toISOString(),
         })
         .eq("room_id", claimedRoomId)
         .eq("live_session_id", claimedSessionId);
-      if (updateError) console.error("Could not update failed room notification event:", updateError);
+      if (updateError) console.error("Could not mark room-live notification failed:", updateError);
     }
-    console.error("Permanent room push notification failed:", error);
-    return jsonResponse({ error: error instanceof Error ? error.message : "Notification delivery failed." }, 500);
+    console.error("Permanent room notification failed:", error);
+    return jsonResponse({ error: error instanceof Error ? error.message : "Notification processing failed." }, 500);
   }
 });

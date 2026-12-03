@@ -75,7 +75,7 @@ const COMPANY_SHARE_RATE = 0.3;
 const STORE_OWNER_SHARE_RATE = 0.7;
 
 const EStoreAdmin: React.FC = () => {
-  const { profile } = useAuth();
+  const { profile, user } = useAuth();
   const { setCurrentView } = useAppContext();
   const [tab, setTab] = useState<AdminTab>('orders');
   const [orders, setOrders] = useState<Order[]>([]);
@@ -253,9 +253,17 @@ const EStoreAdmin: React.FC = () => {
   }, [fetchOrders, fetchProducts]);
 
   const updateOrderStatus = async (orderId: string, newStatus: string) => {
+    const updateData: { status: string; updated_at: string; payment_confirmed_at?: string; payment_confirmed_by?: string | null } = {
+      status: newStatus,
+      updated_at: new Date().toISOString(),
+    };
+    if (newStatus === 'paid' && selectedOrder?.status === 'pending') {
+      updateData.payment_confirmed_at = new Date().toISOString();
+      updateData.payment_confirmed_by = user?.id ?? null;
+    }
     const { error } = await supabase
       .from('ecom_orders')
-      .update({ status: newStatus, updated_at: new Date().toISOString() })
+      .update(updateData)
       .eq('id', orderId);
     if (!error) {
       setOrders(prev => prev.map(o => o.id === orderId ? { ...o, status: newStatus } : o));

@@ -1,7 +1,19 @@
 import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { supabase } from '@/lib/supabase';
+import { useAuth } from '@/contexts/AuthContext';
+import { useNetwork } from '@/hooks/useNetwork';
 import {
-  MessageSquare, Send, X, Shield, Trash2, Ban, UserX,
+  deleteOfflineAction,
+  enqueueOfflineAction,
+  getCachedValue,
+  listOfflineActions,
+  setCachedValue,
+  updateOfflineAction,
+  type OfflineAction,
+} from '@/lib/offline/offlineStore';
+import { v4 as uuidv4 } from 'uuid';
+import {
+  MessageSquare, Send, X, Shield, Trash2, Ban, UserX, Pencil, Save,
   Clock, Loader2, ChevronDown, Settings, Users, Check,
   AlertTriangle, Timer, Unlock, Bell
 } from 'lucide-react';
@@ -17,7 +29,46 @@ interface ChatMessage {
   deleted_by: string | null;
   is_system?: boolean;
   created_at: string;
+  client_action_id?: string | null;
+  delivery_status?: 'pending' | 'failed';
+  delivery_error?: string;
 }
+
+interface QueuedChatMessage {
+  room_code: string;
+  sender_id: string;
+  nickname: string;
+  message: string;
+  client_action_id: string;
+}
+
+const isNetworkFailure = (error: unknown): boolean => {
+  if (typeof navigator !== 'undefined' && !navigator.onLine) return true;
+  if (error instanceof TypeError) return true;
+  const message = error instanceof Error ? error.message : String(error);
+  return /failed to fetch|network|offline|connection|timed out|load failed/i.test(message);
+};
+
+const sendQueuedChatMessage = async (payload: QueuedChatMessage): Promise<ChatMessage> => {
+  const { data, error } = await supabase
+    .from('service_chat_messages')
+    .insert({ ...payload, is_deleted: false })
+    .select('*')
+    .single();
+  if (!error && data) return data as ChatMessage;
+
+  if (error?.code === '23505') {
+    const { data: existing, error: lookupError } = await supabase
+      .from('service_chat_messages')
+      .select('*')
+      .eq('client_action_id', payload.client_action_id)
+      .maybeSingle();
+    if (lookupError) throw lookupError;
+    if (existing) return existing as ChatMessage;
+  }
+  if (error) throw error;
+  throw new Error('The chat message was not confirmed by the server.');
+};
 
 interface ChatBan {
   id: string;
@@ -40,6 +91,7 @@ interface ServiceChatProps {
   className?: string;
   isVisible?: boolean;
   onUnreadChange?: (count: number) => void;
+  notifySubscribers?: boolean;
 }
 
 function getChatUserId(): string {
@@ -92,7 +144,10 @@ const ServiceChat: React.FC<ServiceChatProps> = ({
   className = '',
   isVisible = true,
   onUnreadChange,
+  notifySubscribers = false,
 }) => {
+  const { user } = useAuth();
+  const { network } = useNetwork();
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [chatInput, setChatInput] = useState('');
   const [nickname, setNickname] = useState(getChatNickname());
@@ -113,26 +168,152 @@ const ServiceChat: React.FC<ServiceChatProps> = ({
   const [slowModeInterval, setSlowModeInterval] = useState(10);
   const [lastSlowModeSend, setLastSlowModeSend] = useState(0);
   const [slowModeCountdown, setSlowModeCountdown] = useState(0);
+  const [editingMessageId, setEditingMessageId] = useState<string | null>(null);
+  const [editingMessageText, setEditingMessageText] = useState('');
+  const [savingMessage, setSavingMessage] = useState(false);
+  const [outboxRefreshToken, setOutboxRefreshToken] = useState(0);
 
   const chatEndRef = useRef<HTMLDivElement>(null);
   const chatContainerRef = useRef<HTMLDivElement>(null);
   const userId = useRef(getChatUserId());
   const autoScroll = useRef(true);
+  const chatIdentity = user?.id || userId.current;
 
   // Load messages
   useEffect(() => {
     if (!roomCode) return;
     setLoading(true);
+    let active = true;
     const loadMessages = async () => {
       try {
-        const { data } = await supabase.from('service_chat_messages').select('*').eq('room_code', roomCode).order('created_at', { ascending: true }).limit(200);
-        setMessages(data || []);
-        setMessageCount(data?.length || 0);
-      } catch (err) { console.error(err); }
-      setLoading(false);
+        const cachedMessages = await getCachedValue<ChatMessage[]>('service-chat', roomCode);
+        if (network.internetAvailable === false) {
+          if (active) {
+            setMessages(cachedMessages || []);
+            setMessageCount(cachedMessages?.length || 0);
+          }
+          return;
+        }
+        const { data, error } = await supabase.from('service_chat_messages')
+          .select('*').eq('room_code', roomCode).order('created_at', { ascending: true }).limit(200);
+        if (error) throw error;
+        const loadedMessages = (data || []) as ChatMessage[];
+        if (active) {
+          setMessages(loadedMessages);
+          setMessageCount(loadedMessages.length);
+        }
+        await setCachedValue('service-chat', roomCode, loadedMessages, { ttlMs: 12 * 60 * 60 * 1000 })
+          .catch((cacheError) => console.error('Could not cache room chat messages:', cacheError));
+      } catch (error) {
+        console.error('Could not load room chat messages:', error);
+        try {
+          const cachedMessages = await getCachedValue<ChatMessage[]>('service-chat', roomCode);
+          if (active && cachedMessages) {
+            setMessages(cachedMessages);
+            setMessageCount(cachedMessages.length);
+          }
+        } catch (cacheError) {
+          console.error('Could not read cached room chat messages:', cacheError);
+        }
+      } finally {
+        if (active) setLoading(false);
+      }
     };
-    loadMessages();
-  }, [roomCode]);
+    void loadMessages();
+    return () => { active = false; };
+  }, [roomCode, network.internetAvailable]);
+
+  useEffect(() => {
+    if (!roomCode || !user?.id) return;
+    let active = true;
+    void listOfflineActions(user.id, 'service-chat-message')
+      .then((actions) => {
+        if (!active) return;
+        const queuedMessages = actions
+          .filter((action): action is OfflineAction<QueuedChatMessage> => (
+            action.payload !== null
+            && typeof action.payload === 'object'
+            && (action.payload as QueuedChatMessage).room_code === roomCode
+          ))
+          .map((action): ChatMessage => ({
+            id: `offline:${action.id}`,
+            room_code: roomCode,
+            sender_id: user.id,
+            nickname: action.payload.nickname,
+            message: action.payload.message,
+            is_deleted: false,
+            deleted_by: null,
+            created_at: new Date(action.createdAt).toISOString(),
+            client_action_id: action.payload.client_action_id,
+            delivery_status: action.status === 'failed' ? 'failed' : 'pending',
+            delivery_error: action.error,
+          }));
+        setMessages((current) => {
+          const currentActions = new Set(current.map((message) => message.client_action_id).filter(Boolean));
+          const newMessages = queuedMessages.filter((message) => !currentActions.has(message.client_action_id));
+          return [...current, ...newMessages].sort((a, b) => a.created_at.localeCompare(b.created_at));
+        });
+      })
+      .catch((error) => console.error('Could not load queued room chat messages:', error));
+    return () => { active = false; };
+  }, [roomCode, user?.id]);
+
+  useEffect(() => {
+    if (!roomCode || !user?.id || network.internetAvailable !== true) return;
+    let active = true;
+    const synchronizeQueuedMessages = async () => {
+      try {
+        const actions = await listOfflineActions(user.id, 'service-chat-message');
+        for (const action of actions) {
+          if (!active || (action.payload as QueuedChatMessage).room_code !== roomCode) continue;
+          if (action.status === 'failed') continue;
+          if (action.status === 'processing' && Date.now() - action.updatedAt < 60_000) continue;
+
+          await updateOfflineAction(action.id, { status: 'processing', error: undefined });
+          try {
+            const sentMessage = await sendQueuedChatMessage(action.payload as QueuedChatMessage);
+            await deleteOfflineAction(action.id);
+            setMessages((current) => {
+              const remaining = current.filter((message) => (
+                message.id !== `offline:${action.id}`
+                && message.client_action_id !== sentMessage.client_action_id
+              ));
+              return [...remaining, sentMessage].sort((a, b) => a.created_at.localeCompare(b.created_at));
+            });
+            if (notifySubscribers && user.id) {
+              const { error } = await supabase.functions.invoke('notify-room-activity-subscribers', {
+                body: { eventType: 'message', eventId: sentMessage.id },
+              });
+              if (error) {
+                console.error('Could not notify room subscribers about the synchronized message:', error);
+              }
+            }
+          } catch (error) {
+            const retryable = isNetworkFailure(error);
+            await updateOfflineAction(action.id, {
+              status: retryable ? 'pending' : 'failed',
+              error: error instanceof Error ? error.message : 'Message sync failed.',
+            });
+            setMessages((current) => current.map((message) => (
+              message.id === `offline:${action.id}`
+                ? {
+                    ...message,
+                    delivery_status: retryable ? 'pending' : 'failed',
+                    delivery_error: error instanceof Error ? error.message : 'Message sync failed.',
+                  }
+                : message
+            )));
+            if (retryable) break;
+            console.error('Could not synchronize queued room chat message:', error);
+          }
+        }
+      } catch (error) {
+        console.error('Could not read the room chat outbox:', error);
+      }
+    };
+    void synchronizeQueuedMessages();
+    return () => { active = false; };
+  }, [network.internetAvailable, notifySubscribers, outboxRefreshToken, roomCode, user?.id]);
 
   // Real-time subscription
   useEffect(() => {
@@ -143,12 +324,14 @@ const ServiceChat: React.FC<ServiceChatProps> = ({
         const newMsg = payload.new as ChatMessage;
         setMessages(prev => {
           if (prev.some(m => m.id === newMsg.id)) return prev;
-          const next = [...prev, newMsg];
+          const next = [...prev.filter((message) => (
+            !newMsg.client_action_id || message.client_action_id !== newMsg.client_action_id
+          )), newMsg];
           setMessageCount(next.length);
           return next;
         });
 
-        const isOwnMessage = newMsg.sender_id === userId.current;
+        const isOwnMessage = newMsg.sender_id === chatIdentity;
         if (!isOwnMessage && !isVisible) {
           setUnreadCount(prev => {
             const next = prev + 1;
@@ -163,7 +346,7 @@ const ServiceChat: React.FC<ServiceChatProps> = ({
       })
       .subscribe();
     return () => { supabase.removeChannel(channel); };
-  }, [roomCode, isVisible, onUnreadChange]);
+  }, [roomCode, isVisible, onUnreadChange, chatIdentity]);
 
   useEffect(() => {
     if (!isVisible) return;
@@ -257,7 +440,7 @@ const ServiceChat: React.FC<ServiceChatProps> = ({
     if (!chatInput.trim() || !nickname || sending || rateLimited) return;
 
     // Check if user is banned
-    if (isUserBanned(userId.current)) {
+    if (isUserBanned(chatIdentity)) {
       toast({ title: 'You are banned from this chat' });
       return;
     }
@@ -276,16 +459,18 @@ const ServiceChat: React.FC<ServiceChatProps> = ({
     if (rl.limited) { setRateLimited(true); setRateLimitTimer(rl.waitSeconds); return; }
 
     const messageText = chatInput.trim();
-    const optimisticId = `temp-${Date.now()}`;
+    const clientActionId = uuidv4();
+    const optimisticId = `temp-${clientActionId}`;
     const optimisticMessage: ChatMessage = {
       id: optimisticId,
       room_code: roomCode,
-      sender_id: userId.current,
+      sender_id: chatIdentity,
       nickname,
       message: messageText,
       is_deleted: false,
       deleted_by: null,
       created_at: new Date().toISOString(),
+      client_action_id: clientActionId,
     };
 
     setMessages(prev => {
@@ -297,43 +482,216 @@ const ServiceChat: React.FC<ServiceChatProps> = ({
     setSending(true);
 
     try {
-      const { data, error } = await supabase.from('service_chat_messages').insert({
-        room_code: roomCode, sender_id: userId.current, nickname, message: messageText, is_deleted: false,
-      }).select('*').single();
-      if (error) throw error;
+      const payload: QueuedChatMessage = {
+        room_code: roomCode,
+        sender_id: chatIdentity,
+        nickname,
+        message: messageText,
+        client_action_id: clientActionId,
+      };
+      if (network.internetAvailable === false) {
+        if (!user?.id) throw new Error('Sign in to save a message for sending when you reconnect.');
+        await enqueueOfflineAction({
+          id: clientActionId,
+          type: 'service-chat-message',
+          userId: user.id,
+          payload,
+        });
+        setMessages((current) => current.map((message) => (
+          message.id === optimisticId
+            ? { ...message, id: `offline:${clientActionId}`, delivery_status: 'pending' }
+            : message
+        )));
+        lastMessageTimes.push(Date.now());
+        toast({ title: 'Saved to send when you reconnect', description: 'This message has not been delivered yet.' });
+        return;
+      }
+      const data = await sendQueuedChatMessage(payload);
 
-      if (data) {
-        setMessages(prev => prev.map(m => (m.id === optimisticId ? data as ChatMessage : m)));
+      setMessages(prev => prev.map(m => (m.id === optimisticId ? data : m)));
+      if (notifySubscribers && user?.id) {
+        try {
+          const { data: notificationData, error: notificationError } = await supabase.functions.invoke(
+            'notify-room-activity-subscribers',
+            { body: { eventType: 'message', eventId: data.id } },
+          );
+          if (notificationError) throw notificationError;
+          if (notificationData?.failed > 0) {
+            toast({
+              title: 'Message sent, some alerts failed',
+              description: `${notificationData.sent} subscribers notified; ${notificationData.failed} could not be reached.`,
+              variant: 'destructive',
+            });
+          }
+        } catch (error) {
+          console.error('Could not notify room subscribers about chat message:', error);
+          toast({
+            title: 'Message sent, but alerts failed',
+            description: error instanceof Error ? error.message : 'Room subscribers could not be notified.',
+            variant: 'destructive',
+          });
+        }
       }
 
+      await setCachedValue(
+        'service-chat',
+        roomCode,
+        [...messages.filter((message) => message.id !== optimisticId), data].slice(-200),
+        { ttlMs: 12 * 60 * 60 * 1000 },
+      )
+        .catch((error) => console.error('Could not update cached room chat messages:', error));
       lastMessageTimes.push(Date.now());
       if (slowMode) { setLastSlowModeSend(Date.now()); setSlowModeCountdown(slowModeInterval); }
       autoScroll.current = true;
-    } catch (err: any) {
+    } catch (error) {
+      if (user?.id && isNetworkFailure(error)) {
+        try {
+          await enqueueOfflineAction({
+            id: clientActionId,
+            type: 'service-chat-message',
+            userId: user.id,
+            payload: {
+              room_code: roomCode,
+              sender_id: user.id,
+              nickname,
+              message: messageText,
+              client_action_id: clientActionId,
+            },
+          });
+          setMessages((current) => current.map((message) => (
+            message.id === optimisticId
+              ? { ...message, id: `offline:${clientActionId}`, delivery_status: 'pending' }
+              : message
+          )));
+          lastMessageTimes.push(Date.now());
+          toast({ title: 'Saved to send when you reconnect', description: 'This message has not been delivered yet.' });
+          return;
+        } catch (queueError) {
+          console.error('Could not queue room chat message:', queueError);
+        }
+      }
       setMessages(prev => {
         const next = prev.filter(m => m.id !== optimisticId);
         setMessageCount(next.length);
         return next;
       });
       setChatInput(messageText);
-      toast({ title: 'Send Failed', description: 'Could not send message.' });
+      toast({
+        title: 'Send Failed',
+        description: error instanceof Error ? error.message : 'Could not send message.',
+        variant: 'destructive',
+      });
     } finally { setSending(false); }
   };
 
-  const handleDeleteMessage = async (messageId: string) => {
-    await supabase.from('service_chat_messages').update({ is_deleted: true, deleted_by: userId.current }).eq('id', messageId);
-    setContextMenu(null);
-    toast({ title: 'Message Deleted' });
+  const handleEditMessage = async (message: ChatMessage) => {
+    const updatedText = editingMessageText.trim();
+    if (!user?.id || message.sender_id !== user.id || !updatedText || savingMessage) return;
+    setSavingMessage(true);
+    try {
+      const { data, error } = await supabase
+        .from('service_chat_messages')
+        .update({ message: updatedText })
+        .eq('id', message.id)
+        .eq('sender_id', user.id)
+        .select('id')
+        .maybeSingle();
+      if (error) throw error;
+      if (!data) throw new Error('This message could not be updated. It may have been removed.');
+      setMessages((current) => current.map((item) => item.id === message.id ? { ...item, message: updatedText } : item));
+      setEditingMessageId(null);
+      setEditingMessageText('');
+      toast({ title: 'Message updated' });
+    } catch (error) {
+      console.error('Could not edit chat message:', error);
+      toast({
+        title: 'Could not edit message',
+        description: error instanceof Error ? error.message : 'Please try again.',
+        variant: 'destructive',
+      });
+    } finally {
+      setSavingMessage(false);
+    }
+  };
+
+  const handleRetryQueuedMessage = async (message: ChatMessage) => {
+    if (!user?.id || !message.id.startsWith('offline:')) return;
+    const actionId = message.id.slice('offline:'.length);
+    try {
+      await updateOfflineAction(actionId, { status: 'pending', error: undefined });
+      setMessages((current) => current.map((item) => item.id === message.id
+        ? { ...item, delivery_status: 'pending', delivery_error: undefined }
+        : item));
+      setOutboxRefreshToken((current) => current + 1);
+    } catch (error) {
+      console.error('Could not retry queued room message:', error);
+      toast({
+        title: 'Could not retry message',
+        description: error instanceof Error ? error.message : 'Please try again.',
+        variant: 'destructive',
+      });
+    }
+  };
+
+  const handleDiscardQueuedMessage = async (message: ChatMessage) => {
+    if (!user?.id || !message.id.startsWith('offline:')) return;
+    try {
+      await deleteOfflineAction(message.id.slice('offline:'.length));
+      setMessages((current) => current.filter((item) => item.id !== message.id));
+    } catch (error) {
+      console.error('Could not discard queued room message:', error);
+      toast({
+        title: 'Could not discard message',
+        description: error instanceof Error ? error.message : 'Please try again.',
+        variant: 'destructive',
+      });
+    }
+  };
+
+  const handleDeleteMessage = async (message: ChatMessage) => {
+    const canDeleteOwn = Boolean(user?.id && message.sender_id === user.id);
+    if (!canDeleteOwn && !isHost) return;
+    try {
+      const { data, error } = canDeleteOwn && user?.id
+        ? await supabase
+          .from('service_chat_messages')
+          .update({ is_deleted: true, deleted_by: user.id })
+          .eq('id', message.id)
+          .eq('sender_id', user.id)
+          .select('id')
+          .maybeSingle()
+        : await supabase
+          .from('service_chat_messages')
+          .update({ is_deleted: true, deleted_by: user?.id || userId.current })
+          .eq('id', message.id)
+          .select('id')
+          .maybeSingle();
+      if (error) throw error;
+      if (!data) throw new Error('This message could not be deleted. It may have already been removed.');
+      setMessages((current) => current.map((item) => item.id === message.id
+        ? { ...item, is_deleted: true, deleted_by: user?.id || userId.current }
+        : item));
+      setContextMenu(null);
+      setEditingMessageId(null);
+      toast({ title: 'Message deleted' });
+    } catch (error) {
+      console.error('Could not delete chat message:', error);
+      toast({
+        title: 'Could not delete message',
+        description: error instanceof Error ? error.message : 'Please try again.',
+        variant: 'destructive',
+      });
+    }
   };
 
   const handleTimeoutUser = async (senderId: string, senderNickname: string, minutes: number) => {
     const expiresAt = new Date(Date.now() + minutes * 60 * 1000).toISOString();
     await supabase.from('service_chat_bans').insert({
       room_code: roomCode, user_id: senderId, nickname: senderNickname,
-      ban_type: 'timeout', banned_by: userId.current, banned_by_nickname: nickname,
+      ban_type: 'timeout', banned_by: chatIdentity, banned_by_nickname: nickname,
       expires_at: expiresAt, reason: `Timed out for ${minutes} minutes`,
     });
-    setBannedUsers(prev => [...prev, { id: '', room_code: roomCode, user_id: senderId, nickname: senderNickname, ban_type: 'timeout', banned_by: userId.current, banned_by_nickname: nickname, expires_at: expiresAt, reason: `Timed out for ${minutes} minutes`, created_at: new Date().toISOString() }]);
+    setBannedUsers(prev => [...prev, { id: '', room_code: roomCode, user_id: senderId, nickname: senderNickname, ban_type: 'timeout', banned_by: chatIdentity, banned_by_nickname: nickname, expires_at: expiresAt, reason: `Timed out for ${minutes} minutes`, created_at: new Date().toISOString() }]);
     setContextMenu(null);
     toast({ title: `${senderNickname} timed out for ${minutes}m` });
   };
@@ -341,10 +699,10 @@ const ServiceChat: React.FC<ServiceChatProps> = ({
   const handleBanUser = async (senderId: string, senderNickname: string) => {
     await supabase.from('service_chat_bans').insert({
       room_code: roomCode, user_id: senderId, nickname: senderNickname,
-      ban_type: 'permanent', banned_by: userId.current, banned_by_nickname: nickname,
+      ban_type: 'permanent', banned_by: chatIdentity, banned_by_nickname: nickname,
       reason: 'Permanently banned',
     });
-    setBannedUsers(prev => [...prev, { id: '', room_code: roomCode, user_id: senderId, nickname: senderNickname, ban_type: 'permanent', banned_by: userId.current, banned_by_nickname: nickname, expires_at: null, reason: 'Permanently banned', created_at: new Date().toISOString() }]);
+    setBannedUsers(prev => [...prev, { id: '', room_code: roomCode, user_id: senderId, nickname: senderNickname, ban_type: 'permanent', banned_by: chatIdentity, banned_by_nickname: nickname, expires_at: null, reason: 'Permanently banned', created_at: new Date().toISOString() }]);
     setContextMenu(null);
     toast({ title: `${senderNickname} banned from chat` });
   };
@@ -363,7 +721,7 @@ const ServiceChat: React.FC<ServiceChatProps> = ({
   };
 
   const handleContextMenu = (e: React.MouseEvent, msg: ChatMessage) => {
-    if (!isHost || msg.sender_id === userId.current) return;
+    if (!isHost || msg.sender_id === chatIdentity) return;
     e.preventDefault();
     e.stopPropagation();
     const rect = (e.target as HTMLElement).closest('.group')?.getBoundingClientRect();
@@ -470,12 +828,16 @@ const ServiceChat: React.FC<ServiceChatProps> = ({
           </div>
         ) : (
           messages.map((msg) => {
-            if (msg.is_deleted) return <div key={msg.id} className="px-3 py-1.5 rounded-lg bg-gray-800/20"><p className="text-xs text-gray-600 italic">Message deleted by moderator</p></div>;
+            if (msg.is_deleted) return <div key={msg.id} className="px-3 py-1.5 rounded-lg bg-gray-800/20"><p className="text-xs text-gray-600 italic">Message deleted</p></div>;
             if (msg.is_system) return <div key={msg.id} className="px-3 py-1.5 rounded-lg bg-purple-500/5 border border-purple-500/10"><p className="text-xs text-purple-400 italic">{msg.message}</p></div>;
 
-            const isOwn = msg.sender_id === userId.current;
+            const isOwn = msg.sender_id === chatIdentity;
             const colorClass = getUserColor(msg.nickname);
             const isBanned = isUserBanned(msg.sender_id);
+            const isEditing = editingMessageId === msg.id;
+            const isQueuedMessage = msg.id.startsWith('offline:');
+            const canEditOwn = Boolean(!isQueuedMessage && user?.id && msg.sender_id === user.id);
+            const canDelete = canEditOwn || (isHost && !isOwn);
 
             return (
               <div key={msg.id} className="group" onContextMenu={(e) => handleContextMenu(e, msg)}>
@@ -489,13 +851,72 @@ const ServiceChat: React.FC<ServiceChatProps> = ({
                         {msg.nickname}{isOwn && <span className="text-gray-600 ml-1">(you)</span>}
                       </span>
                       <span className="text-[10px] text-gray-600">{formatTime(msg.created_at)}</span>
-                      {isHost && !isOwn && (
-                        <button onClick={() => handleDeleteMessage(msg.id)} className="opacity-0 group-hover:opacity-100 p-0.5 text-gray-600 hover:text-red-400 transition-all">
+                      {msg.delivery_status && (
+                        <span
+                          title={msg.delivery_error}
+                          className={`text-[10px] ${msg.delivery_status === 'failed' ? 'text-rose-400' : 'text-amber-300'}`}
+                        >
+                          {msg.delivery_status === 'failed' ? 'Not sent' : 'Waiting to send'}
+                        </span>
+                      )}
+                      {msg.delivery_status === 'failed' && (
+                        <>
+                          <button
+                            type="button"
+                            onClick={() => { void handleRetryQueuedMessage(msg); }}
+                            className="text-[10px] text-cyan-400 hover:text-cyan-300"
+                          >
+                            Retry
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => { void handleDiscardQueuedMessage(msg); }}
+                            className="text-[10px] text-gray-500 hover:text-rose-400"
+                          >
+                            Discard
+                          </button>
+                        </>
+                      )}
+                      {canEditOwn && !isEditing && (
+                        <button
+                          onClick={() => { setEditingMessageId(msg.id); setEditingMessageText(msg.message); }}
+                          className="p-0.5 text-gray-600 hover:text-cyan-400 transition-colors"
+                          aria-label="Edit your message"
+                        >
+                          <Pencil className="w-3 h-3" />
+                        </button>
+                      )}
+                      {canDelete && (
+                        <button onClick={() => { void handleDeleteMessage(msg); }} className="p-0.5 text-gray-600 hover:text-red-400 transition-colors" aria-label="Delete message">
                           <Trash2 className="w-3 h-3" />
                         </button>
                       )}
                     </div>
-                    <p className="text-sm text-gray-300 break-words leading-relaxed">{msg.message}</p>
+                    {isEditing ? (
+                      <div className="mt-1 flex items-center gap-1.5">
+                        <input
+                          value={editingMessageText}
+                          onChange={(event) => setEditingMessageText(event.target.value.slice(0, 500))}
+                          maxLength={500}
+                          onKeyDown={(event) => {
+                            if (event.key === 'Enter' && !event.shiftKey) {
+                              event.preventDefault();
+                              void handleEditMessage(msg);
+                            }
+                          }}
+                          className="min-w-0 flex-1 rounded-lg border border-gray-700 bg-gray-800 px-2 py-1.5 text-xs text-white focus:border-cyan-500 focus:outline-none"
+                          aria-label="Edit message text"
+                        />
+                        <button onClick={() => { void handleEditMessage(msg); }} disabled={!editingMessageText.trim() || savingMessage} className="p-1 text-emerald-400 hover:text-emerald-300 disabled:opacity-50" aria-label="Save message">
+                          <Save className="h-3.5 w-3.5" />
+                        </button>
+                        <button onClick={() => { setEditingMessageId(null); setEditingMessageText(''); }} className="p-1 text-gray-500 hover:text-white" aria-label="Cancel editing">
+                          <X className="h-3.5 w-3.5" />
+                        </button>
+                      </div>
+                    ) : (
+                      <p className="text-sm text-gray-300 break-words leading-relaxed">{msg.message}</p>
+                    )}
                   </div>
                 </div>
               </div>
@@ -511,7 +932,7 @@ const ServiceChat: React.FC<ServiceChatProps> = ({
           <div className="px-3 py-2 border-b border-gray-800">
             <span className="text-xs font-bold text-gray-400">{contextMenu.message.nickname}</span>
           </div>
-          <button onClick={() => handleDeleteMessage(contextMenu.message.id)} className="w-full flex items-center gap-2 px-3 py-2 text-xs text-gray-300 hover:bg-gray-800 transition-colors">
+          <button onClick={() => { void handleDeleteMessage(contextMenu.message); }} className="w-full flex items-center gap-2 px-3 py-2 text-xs text-gray-300 hover:bg-gray-800 transition-colors">
             <Trash2 className="w-3.5 h-3.5 text-red-400" /> Delete Message
           </button>
           <button onClick={() => handleTimeoutUser(contextMenu.message.sender_id, contextMenu.message.nickname, 5)} className="w-full flex items-center gap-2 px-3 py-2 text-xs text-gray-300 hover:bg-gray-800 transition-colors">

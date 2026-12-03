@@ -388,6 +388,12 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       const roomCode = joinMatch[1];
       // Store room code in sessionStorage for InteractiveService to pick up
       sessionStorage.setItem('pending_join_room', roomCode);
+      const roomTab = params.get('tab');
+      if (roomTab === 'chat' || roomTab === 'prayers') {
+        sessionStorage.setItem('pending_join_tab', roomTab);
+      } else {
+        sessionStorage.removeItem('pending_join_tab');
+      }
       setCurrentView('interactive-service');
       // Clean URL
       window.history.replaceState({}, '', '/');

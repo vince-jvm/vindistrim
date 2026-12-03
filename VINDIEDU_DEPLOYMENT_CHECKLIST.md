@@ -175,10 +175,10 @@ Live-room alerts are sent only to native-app push tokens. Before deploying:
 1. Enable Firebase Cloud Messaging for the Android app (`com.vindistream.app`) and place its `google-services.json` at `android/app/google-services.json`. Do not commit this file.
 2. Enable the Firebase Cloud Messaging API for the Firebase project and create a service account with permission to send FCM messages.
 3. Store the service account JSON as the Supabase Edge Function secret `FCM_SERVICE_ACCOUNT_JSON`. Never add the service-account key to source control or client environment variables.
-4. Apply the `20261203190000_permanent_room_mobile_notifications.sql` migration and deploy the `notify-permanent-room-subscribers` Edge Function.
+4. Apply the `20261203190000_permanent_room_mobile_notifications.sql` and `20261203223000_room_chat_prayer_subscriptions.sql` migrations. Deploy both `notify-permanent-room-subscribers` and `notify-room-activity-subscribers` Edge Functions.
 5. Run `npx cap sync android` and rebuild the Android app. Android 13+ will prompt users for notification permission when the app registers for push notifications.
 
-The function expects the service-account JSON to contain `project_id`, `client_email`, and `private_key`. Delivery cannot work until Firebase and Supabase are configured. An iOS app additionally requires its own APNs/Firebase configuration.
+The functions expect the service-account JSON to contain `project_id`, `client_email`, and `private_key`. Room subscriptions are managed in Account Settings; subscribers receive mobile alerts for live starts, new chat messages, and new room prayer requests. Delivery cannot work until Firebase and Supabase are configured. An iOS app additionally requires its own APNs/Firebase configuration.
 
 ### SMS Service Configuration (Optional)
 ```

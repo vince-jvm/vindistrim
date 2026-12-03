@@ -416,6 +416,15 @@ enabled = true
 [functions.ai-marketing-agent]
 verify_jwt = true
 
+[functions.notify-room-activity-subscribers]
+verify_jwt = true
+
+[functions.process-notification-queue]
+verify_jwt = false
+
+[functions.send-push-notification]
+verify_jwt = true
+
 [functions.ai-marketing-scheduled]
 verify_jwt = false
 

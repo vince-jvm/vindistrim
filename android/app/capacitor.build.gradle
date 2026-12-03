@@ -8,6 +8,8 @@ android {
 }
 
 dependencies {
+    implementation project(':capacitor-network')
+    implementation project(':capacitor-preferences')
     implementation project(':capacitor-push-notifications')
 
 }

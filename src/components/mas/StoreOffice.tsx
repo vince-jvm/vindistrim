@@ -44,6 +44,44 @@ type WithdrawalRow = {
   created_at: string;
 };
 
+type StoreCampaign = {
+  id: string;
+  campaign_name: string;
+  campaign_type: string;
+  title: string;
+  message: string;
+  selected_channels: string[];
+  scheduled_at: string | null;
+  status: string;
+  created_at: string;
+};
+
+type StoreCampaignAnalytics = {
+  campaign_id: string;
+  channel: string;
+  attempted: number;
+  delivered: number;
+  failed: number;
+  clicks: number;
+};
+
+const campaignChannelOptions = [
+  { value: 'in_app', label: 'In-app' },
+  { value: 'android_push', label: 'Mobile push' },
+  { value: 'web_push', label: 'Browser push' },
+  { value: 'whatsapp', label: 'WhatsApp (verified opt-in only)' },
+];
+
+const campaignTypeOptions = [
+  { value: 'new_product', label: 'New product' },
+  { value: 'special_offer', label: 'Special offer' },
+  { value: 'flash_sale', label: 'Flash sale' },
+  { value: 'combo', label: 'Product combo' },
+  { value: 'back_in_stock', label: 'Back in stock' },
+  { value: 'price_drop', label: 'Price drop' },
+  { value: 'announcement', label: 'Store announcement' },
+];
+
 const COMPANY_SHARE_RATE = 0.3;
 const STORE_OWNER_SHARE_RATE = 0.7;
 
@@ -62,6 +100,20 @@ const StoreOffice: React.FC = () => {
   const [ordersLoading, setOrdersLoading] = useState(false);
   const [selectedStoreOrder, setSelectedStoreOrder] = useState<any | null>(null);
   const [orderFilter, setOrderFilter] = useState<'all' | 'pending' | 'paid' | 'shipped' | 'delivered' | 'cancelled' | 'refunded'>('all');
+  const [marketingEnabled, setMarketingEnabled] = useState(false);
+  const [defaultMarketingChannels, setDefaultMarketingChannels] = useState<string[]>(['in_app']);
+  const [savingMarketingSettings, setSavingMarketingSettings] = useState(false);
+  const [storeCampaigns, setStoreCampaigns] = useState<StoreCampaign[]>([]);
+  const [campaignAnalytics, setCampaignAnalytics] = useState<StoreCampaignAnalytics[]>([]);
+  const [creatingCampaign, setCreatingCampaign] = useState(false);
+  const [campaignForm, setCampaignForm] = useState({
+    campaign_name: '',
+    campaign_type: 'new_product',
+    title: '',
+    message: '',
+    scheduled_at: '',
+    selected_channels: ['in_app'],
+  });
 
   const [savingStore, setSavingStore] = useState(false);
   const [savingProduct, setSavingProduct] = useState(false);
@@ -140,7 +192,40 @@ const StoreOffice: React.FC = () => {
           iban: storeData.banking_details?.iban || '',
           payment_instruction: storeData.banking_details?.payment_instruction || '',
         });
+
+        const [settingsResponse, campaignsResponse] = await Promise.all([
+          supabase.from('store_marketing_settings')
+            .select('marketing_enabled,default_channels')
+            .eq('store_id', storeData.id)
+            .maybeSingle(),
+          supabase.from('store_campaigns')
+            .select('id,campaign_name,campaign_type,title,message,selected_channels,scheduled_at,status,created_at')
+            .eq('store_id', storeData.id)
+            .order('created_at', { ascending: false })
+            .limit(20),
+        ]);
+        if (settingsResponse.error) throw settingsResponse.error;
+        if (campaignsResponse.error) throw campaignsResponse.error;
+        setMarketingEnabled(Boolean(settingsResponse.data?.marketing_enabled));
+        setDefaultMarketingChannels(settingsResponse.data?.default_channels || ['in_app']);
+        const loadedCampaigns = (campaignsResponse.data || []) as StoreCampaign[];
+        setStoreCampaigns(loadedCampaigns);
+        const campaignIds = loadedCampaigns.map((campaign) => campaign.id);
+        if (campaignIds.length > 0) {
+          const { data: analytics, error: analyticsError } = await supabase
+            .from('store_campaign_analytics')
+            .select('campaign_id,channel,attempted,delivered,failed,clicks')
+            .in('campaign_id', campaignIds);
+          if (analyticsError) throw analyticsError;
+          setCampaignAnalytics((analytics || []) as StoreCampaignAnalytics[]);
+        } else {
+          setCampaignAnalytics([]);
+        }
       } else {
+        setMarketingEnabled(false);
+        setDefaultMarketingChannels(['in_app']);
+        setStoreCampaigns([]);
+        setCampaignAnalytics([]);
         setBankingForm({
           bank_name: '',
           account_holder_name: '',
@@ -457,7 +542,12 @@ const StoreOffice: React.FC = () => {
   const updateOrderStatus = async (orderId: string, newStatus: string) => {
     if (!orderId) return;
     try {
-      let updateData: any = { status: newStatus, updated_at: new Date().toISOString() };
+      const updateData: {
+        status: string;
+        updated_at: string;
+        payment_confirmed_at?: string;
+        payment_confirmed_by?: string | null;
+      } = { status: newStatus, updated_at: new Date().toISOString() };
       
       // If transitioning to paid status from pending, record payment confirmation
       if (newStatus === 'paid' && selectedStoreOrder?.status === 'pending') {
@@ -483,6 +573,87 @@ const StoreOffice: React.FC = () => {
     } catch (err: any) {
       toast({ title: 'Error', description: err.message || 'Failed to update order status', variant: 'destructive' });
     }
+  };
+
+  const persistMarketingSettings = async (showSuccessToast = true) => {
+    if (!store?.id) return false;
+    setSavingMarketingSettings(true);
+    const { error } = await supabase.from('store_marketing_settings').upsert({
+      store_id: store.id,
+      marketing_enabled: marketingEnabled,
+      default_channels: defaultMarketingChannels,
+      updated_at: new Date().toISOString(),
+    }, { onConflict: 'store_id' });
+    if (error) {
+      toast({ title: 'Could not save marketing settings', description: error.message, variant: 'destructive' });
+    } else if (showSuccessToast) {
+      toast({ title: 'Marketing settings saved' });
+    }
+    setSavingMarketingSettings(false);
+    return !error;
+  };
+
+  const createStoreCampaign = async () => {
+    if (!store?.id || !user?.id) return;
+    if (!marketingEnabled) {
+      toast({ title: 'Enable store marketing first', description: 'Save the marketing settings before creating a campaign.' });
+      return;
+    }
+    if (!campaignForm.campaign_name.trim() || !campaignForm.title.trim() || !campaignForm.message.trim()) {
+      toast({ title: 'Complete campaign details', description: 'Campaign name, title, and message are required.' });
+      return;
+    }
+    if (campaignForm.selected_channels.length === 0) {
+      toast({ title: 'Choose a delivery channel', description: 'Select at least one channel for this campaign.' });
+      return;
+    }
+
+    const scheduledAt = campaignForm.scheduled_at
+      ? new Date(campaignForm.scheduled_at)
+      : new Date();
+    if (!Number.isFinite(scheduledAt.getTime())) {
+      toast({ title: 'Invalid schedule time', description: 'Choose a valid date and time for this campaign.' });
+      return;
+    }
+
+    setCreatingCampaign(true);
+    const settingsSaved = await persistMarketingSettings(false);
+    if (!settingsSaved) {
+      setCreatingCampaign(false);
+      return;
+    }
+    const { data, error } = await supabase.from('store_campaigns').insert({
+      store_id: store.id,
+      campaign_name: campaignForm.campaign_name.trim(),
+      campaign_type: campaignForm.campaign_type,
+      title: campaignForm.title.trim(),
+      message: campaignForm.message.trim(),
+      selected_channels: campaignForm.selected_channels,
+      scheduled_at: scheduledAt.toISOString(),
+      status: 'scheduled',
+      created_by: user.id,
+    }).select('id,campaign_name,campaign_type,title,message,selected_channels,scheduled_at,status,created_at').single();
+
+    if (error) {
+      toast({ title: 'Could not schedule campaign', description: error.message, variant: 'destructive' });
+    } else {
+      setStoreCampaigns((current) => [data as StoreCampaign, ...current]);
+      setCampaignForm({
+        campaign_name: '',
+        campaign_type: 'new_product',
+        title: '',
+        message: '',
+        scheduled_at: '',
+        selected_channels: ['in_app'],
+      });
+      toast({
+        title: 'Campaign scheduled',
+        description: scheduledAt.getTime() <= Date.now()
+          ? 'The campaign will be sent by the notification scheduler.'
+          : `Scheduled for ${scheduledAt.toLocaleString()}.`,
+      });
+    }
+    setCreatingCampaign(false);
   };
 
   const saveProduct = async () => {
@@ -991,6 +1162,182 @@ const StoreOffice: React.FC = () => {
               </div>
             </div>
           )}
+        </section>
+
+        <section className="min-w-0 rounded-2xl border border-gray-800 bg-gray-900/70 p-4 sm:p-5 space-y-5">
+          <div>
+            <h2 className="text-lg font-bold text-white flex items-center gap-2"><Store className="w-5 h-5 text-purple-300" /> Store Marketing</h2>
+            <p className="mt-1 text-sm text-gray-400">
+              Campaigns go only to customers who follow your store and opted into the matching alert category.
+            </p>
+          </div>
+
+          {!store && (
+            <p className="rounded-xl border border-amber-500/20 bg-amber-500/10 p-3 text-sm text-amber-200">
+              Create your store before enabling marketing or scheduling campaigns.
+            </p>
+          )}
+
+          <div className="rounded-xl border border-gray-800 bg-gray-950/60 p-4 space-y-4">
+            <label className="flex items-start gap-3 text-sm text-white">
+              <input
+                type="checkbox"
+                checked={marketingEnabled}
+                onChange={(event) => setMarketingEnabled(event.target.checked)}
+                disabled={!store}
+                className="mt-1 accent-purple-500"
+              />
+              <span>
+                <span className="font-semibold">Enable store marketing</span>
+                <span className="mt-1 block text-xs text-gray-400">This enables opted-in new-arrival announcements and scheduled campaigns.</span>
+              </span>
+            </label>
+            <div>
+              <p className="mb-2 text-xs font-semibold uppercase tracking-wide text-gray-400">Default channels for store updates</p>
+              <div className="grid sm:grid-cols-2 gap-3">
+                {campaignChannelOptions.map((option) => (
+                  <label key={option.value} className="flex items-center gap-2 text-sm text-gray-300">
+                    <input
+                      type="checkbox"
+                      checked={defaultMarketingChannels.includes(option.value)}
+                      onChange={(event) => setDefaultMarketingChannels((current) => event.target.checked
+                        ? [...new Set([...current, option.value])]
+                        : current.filter((channel) => channel !== option.value))}
+                      disabled={!store}
+                      className="accent-purple-500"
+                    />
+                    {option.label}
+                  </label>
+                ))}
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={() => void persistMarketingSettings()}
+              disabled={!store || savingMarketingSettings}
+              className="rounded-lg border border-purple-500/40 px-4 py-2 text-sm font-semibold text-purple-200 hover:bg-purple-500/10 disabled:opacity-50"
+            >
+              {savingMarketingSettings ? 'Saving...' : 'Save marketing settings'}
+            </button>
+          </div>
+
+          <div className="grid lg:grid-cols-2 gap-5">
+            <div className="rounded-xl border border-gray-800 bg-gray-950/60 p-4 space-y-3">
+              <h3 className="font-semibold text-white">Create a campaign</h3>
+              <input
+                value={campaignForm.campaign_name}
+                onChange={(event) => setCampaignForm((current) => ({ ...current, campaign_name: event.target.value }))}
+                maxLength={160}
+                placeholder="Internal campaign name"
+                disabled={!store || !marketingEnabled}
+                className="w-full rounded-lg border border-gray-700 bg-gray-800 px-3 py-2 text-sm text-white disabled:opacity-50"
+              />
+              <select
+                value={campaignForm.campaign_type}
+                onChange={(event) => setCampaignForm((current) => ({ ...current, campaign_type: event.target.value }))}
+                disabled={!store || !marketingEnabled}
+                className="w-full rounded-lg border border-gray-700 bg-gray-800 px-3 py-2 text-sm text-white disabled:opacity-50"
+              >
+                {campaignTypeOptions.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}
+              </select>
+              <input
+                value={campaignForm.title}
+                onChange={(event) => setCampaignForm((current) => ({ ...current, title: event.target.value }))}
+                maxLength={255}
+                placeholder="Customer-facing title"
+                disabled={!store || !marketingEnabled}
+                className="w-full rounded-lg border border-gray-700 bg-gray-800 px-3 py-2 text-sm text-white disabled:opacity-50"
+              />
+              <textarea
+                value={campaignForm.message}
+                onChange={(event) => setCampaignForm((current) => ({ ...current, message: event.target.value }))}
+                maxLength={4000}
+                placeholder="Write an accurate campaign message"
+                disabled={!store || !marketingEnabled}
+                className="min-h-24 w-full rounded-lg border border-gray-700 bg-gray-800 px-3 py-2 text-sm text-white disabled:opacity-50"
+              />
+              <label className="block text-xs text-gray-400">
+                Schedule time (leave blank to send as soon as the scheduler runs)
+                <input
+                  type="datetime-local"
+                  value={campaignForm.scheduled_at}
+                  onChange={(event) => setCampaignForm((current) => ({ ...current, scheduled_at: event.target.value }))}
+                  disabled={!store || !marketingEnabled}
+                  className="mt-1 w-full rounded-lg border border-gray-700 bg-gray-800 px-3 py-2 text-sm text-white disabled:opacity-50"
+                />
+              </label>
+              <div>
+                <p className="mb-2 text-xs font-semibold uppercase tracking-wide text-gray-400">Campaign channels</p>
+                <div className="grid sm:grid-cols-2 gap-3">
+                  {campaignChannelOptions.map((option) => (
+                    <label key={option.value} className="flex items-center gap-2 text-sm text-gray-300">
+                      <input
+                        type="checkbox"
+                        checked={campaignForm.selected_channels.includes(option.value)}
+                        onChange={(event) => setCampaignForm((current) => ({
+                          ...current,
+                          selected_channels: event.target.checked
+                            ? [...new Set([...current.selected_channels, option.value])]
+                            : current.selected_channels.filter((channel) => channel !== option.value),
+                        }))}
+                        disabled={!store || !marketingEnabled}
+                        className="accent-purple-500"
+                      />
+                      {option.label}
+                    </label>
+                  ))}
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => void createStoreCampaign()}
+                disabled={!store || !marketingEnabled || creatingCampaign}
+                className="rounded-lg bg-purple-600 px-4 py-2 text-sm font-semibold text-white hover:bg-purple-500 disabled:opacity-50"
+              >
+                {creatingCampaign ? 'Scheduling...' : 'Schedule campaign'}
+              </button>
+            </div>
+
+            <div className="rounded-xl border border-gray-800 bg-gray-950/60 p-4">
+              <h3 className="mb-3 font-semibold text-white">Recent campaigns</h3>
+              {storeCampaigns.length === 0 ? (
+                <p className="text-sm text-gray-500">No campaigns scheduled yet.</p>
+              ) : (
+                <div className="space-y-3">
+                  {storeCampaigns.map((campaign) => {
+                    const stats = campaignAnalytics
+                      .filter((row) => row.campaign_id === campaign.id)
+                      .reduce((total, row) => ({
+                        attempted: total.attempted + Number(row.attempted || 0),
+                        delivered: total.delivered + Number(row.delivered || 0),
+                        failed: total.failed + Number(row.failed || 0),
+                        clicks: total.clicks + Number(row.clicks || 0),
+                      }), { attempted: 0, delivered: 0, failed: 0, clicks: 0 });
+                    return (
+                      <div key={campaign.id} className="rounded-lg border border-gray-800 bg-gray-900 p-3">
+                        <div className="flex items-start justify-between gap-3">
+                          <div className="min-w-0">
+                            <p className="break-words text-sm font-semibold text-white">{campaign.campaign_name}</p>
+                            <p className="mt-1 text-xs text-gray-400">{campaign.title}</p>
+                          </div>
+                          <span className="shrink-0 rounded-full bg-gray-800 px-2 py-1 text-xs text-gray-300">{campaign.status}</span>
+                        </div>
+                        <p className="mt-2 text-xs text-gray-500">
+                          {campaign.scheduled_at ? new Date(campaign.scheduled_at).toLocaleString() : 'No schedule'}
+                        </p>
+                        <div className="mt-3 grid grid-cols-2 gap-2 text-xs text-gray-400 sm:grid-cols-4">
+                          <span>Attempts {stats.attempted}</span>
+                          <span>Delivered {stats.delivered}</span>
+                          <span>Failed {stats.failed}</span>
+                          <span>Clicks {stats.clicks}</span>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+          </div>
         </section>
       </div>
     </div>

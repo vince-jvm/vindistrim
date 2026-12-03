@@ -1,6 +1,7 @@
 import React, { useState, useRef, useEffect, useCallback } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useAppContext, ViewType } from '@/contexts/AppContext';
+import { navigateToNotification } from '@/lib/notification-navigation';
 import { useAuth } from '@/contexts/AuthContext';
 import { supabase } from '@/lib/supabase';
 import { useBrandingSettings } from '@/lib/branding';
@@ -106,7 +107,7 @@ const sidebarGroups: { title: string; items: { label: string; view: ViewType; ic
 
 const Navbar: React.FC = () => {
   const navigate = useNavigate();
-  const { currentView, setCurrentView, sidebarOpen, toggleSidebar, isStreaming, setShowAuthModal, setShowGoLiveModal } = useAppContext();
+  const { currentView, setCurrentView, setActiveStreamId, sidebarOpen, toggleSidebar, isStreaming, setShowAuthModal, setShowGoLiveModal } = useAppContext();
   const { isAuthenticated, profile, signOut, isLoading, user } = useAuth();
   const { canAccessPlan } = useSubscriptionAccess();
   const [accountPlan, setAccountPlan] = useState<'free' | 'pro' | 'enterprise'>('free');
@@ -356,17 +357,42 @@ const Navbar: React.FC = () => {
     setUnreadCount(0);
   };
 
-  const handleNotificationClick = async (notification: { id: string; is_read: boolean; type?: string }) => {
+  const handleNotificationClick = async (notification: {
+    id: string;
+    is_read: boolean;
+    type?: string | null;
+    event_type?: string | null;
+    event_id?: string | null;
+    action_url?: string | null;
+  }) => {
     if (!user?.id) return;
     if (!notification.is_read) {
-      await supabase.from('notifications').update({ is_read: true }).eq('id', notification.id).eq('user_id', user.id);
+      const { error } = await supabase.from('notifications')
+        .update({ is_read: true })
+        .eq('id', notification.id)
+        .eq('user_id', user.id);
+      if (error) {
+        toast({ title: 'Could not mark notification as read', description: error.message, variant: 'destructive' });
+        return;
+      }
       setNotifList(prev => prev.map(n => n.id === notification.id ? { ...n, is_read: true } : n));
       setUnreadCount(count => Math.max(0, count - 1));
     }
-    if (notification.type === 'order') {
-      setShowNotifDropdown(false);
-      setCurrentView('store-office');
+    if (notification.event_id) {
+      const { error } = await supabase.rpc('record_store_campaign_click', { p_event_id: notification.event_id });
+      if (error) console.error('Could not record store campaign click:', error);
     }
+    setShowNotifDropdown(false);
+    const actionUrl = notification.action_url;
+    if (actionUrl && actionUrl.startsWith('/') && !actionUrl.startsWith('//')) {
+      navigateToNotification(actionUrl, navigate, setCurrentView, setActiveStreamId);
+      return;
+    }
+    const eventType = (notification.event_type || notification.type || '').toLowerCase();
+    if (eventType.includes('order')) setCurrentView('my-orders');
+    else if (eventType.includes('product') || eventType.includes('store_')) setCurrentView('estore');
+    else if (eventType.includes('chat') || eventType.includes('room') || eventType.includes('prayer')) setCurrentView('interactive-service');
+    else setCurrentView('live-streams');
   };
 
   const handlePushToggle = async () => {

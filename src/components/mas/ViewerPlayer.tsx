@@ -1,6 +1,7 @@
 import React, { useState, useRef, useEffect, useCallback } from 'react';
 import { useAppContext } from '@/contexts/AppContext';
 import { useAuth } from '@/contexts/AuthContext';
+import { useNetwork } from '@/hooks/useNetwork';
 import { supabase } from '@/lib/supabase';
 import { trackStreamView } from '@/lib/view-tracking';
 import {
@@ -123,16 +124,19 @@ const ViewerPlayer: React.FC = () => {
   } = useAppContext();
 
   const { user } = useAuth();
+  const { network, preferences, preferencesReady } = useNetwork();
+  const useReducedVideoQuality = preferences.dataSaver || network.mode === 'slow' || network.mode === 'unstable';
+  const shouldAutoplay = preferencesReady && preferences.autoplayVideo && !useReducedVideoQuality;
 
-  const [isPlaying, setIsPlaying] = useState(true);
+  const [isPlaying, setIsPlaying] = useState(false);
   const [isMuted, setIsMuted] = useState(false);
   const [volume, setVolume] = useState(80);
   const volumeRef = useRef(80);
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [showChat, setShowChat] = useState(() => typeof window === 'undefined' || window.innerWidth >= 1024);
-  const [quality, setQuality] = useState<ViewerVideoQuality>('1080p');
+  const [quality, setQuality] = useState<ViewerVideoQuality>('Auto');
   const [showQuality, setShowQuality] = useState(false);
-  const qualityRef = useRef<ViewerVideoQuality>('1080p');
+  const qualityRef = useRef<ViewerVideoQuality>('Auto');
   const [showAd, setShowAd] = useState(false);
   const [adTimer, setAdTimer] = useState(0);
   const [adDuration, setAdDuration] = useState(15);
@@ -156,6 +160,19 @@ const ViewerPlayer: React.FC = () => {
   const [webrtcError, setWebrtcError] = useState<string | null>(null);
   const [livekitViewerCount, setLivekitViewerCount] = useState(0);
   const viewerPeerRef = useRef<ViewerPeerManager | null>(null);
+  const shouldAutoplayRef = useRef(shouldAutoplay);
+  shouldAutoplayRef.current = shouldAutoplay;
+
+  useEffect(() => {
+    const preferredQuality = preferences.videoQuality;
+    const resolvedQuality = useReducedVideoQuality
+      && (preferredQuality === 'Auto' || Number.parseInt(preferredQuality, 10) > 480)
+      ? '480p'
+      : preferredQuality;
+    qualityRef.current = resolvedQuality;
+    setQuality(resolvedQuality);
+    viewerPeerRef.current?.setVideoQuality(resolvedQuality);
+  }, [preferences.videoQuality, useReducedVideoQuality]);
 
   // Stream data from DB
   const [streamData, setStreamData] = useState<StreamData | null>(null);
@@ -199,6 +216,18 @@ const ViewerPlayer: React.FC = () => {
     : null;
   const showRtmpHls = !isOwnStream && !isReplayMode && isRtmpStream && streamData?.status === 'live' && !!rtmpHlsUrl;
 
+  useEffect(() => {
+    const video = videoRef.current;
+    if (!video || !shouldAutoplay) return;
+    if (!(showLiveVideo || showRemoteVideo || showRtmpHls) || !video.paused) return;
+    void video.play()
+      .then(() => setVideoReady(true))
+      .catch(() => {
+        video.muted = true;
+        void video.play().then(() => setVideoReady(true)).catch(() => {});
+      });
+  }, [shouldAutoplay, showLiveVideo, showRemoteVideo, showRtmpHls]);
+
   // WebRTC VIEWER CONNECTION
   useEffect(() => {
       if (!activeStreamId || isOwnStream || isRtmpStream) return;
@@ -216,7 +245,7 @@ const ViewerPlayer: React.FC = () => {
         if (videoRef.current) {
           videoRef.current.srcObject = stream;
           videoRef.current.muted = false;
-          videoRef.current.play()
+          if (shouldAutoplayRef.current) videoRef.current.play()
             .then(() => setVideoReady(true))
             .catch(() => {
               if (videoRef.current) {
@@ -279,6 +308,7 @@ const ViewerPlayer: React.FC = () => {
     setRtmpHlsError(null);
 
     const playWithAudioFallback = async () => {
+      if (!shouldAutoplay) return;
       video.volume = volumeRef.current / 100;
       video.muted = false;
       try {
@@ -370,7 +400,7 @@ const ViewerPlayer: React.FC = () => {
       video.removeAttribute('src');
       video.load();
     };
-  }, [rtmpHlsUrl, showRtmpHls, rtmpHlsAttempt, quality]);
+  }, [rtmpHlsUrl, showRtmpHls, rtmpHlsAttempt, quality, shouldAutoplay]);
 
   // ─── AI-triggered ad display from DB — direct table query ───
   useEffect(() => {
@@ -425,11 +455,12 @@ const ViewerPlayer: React.FC = () => {
     try {
       if (videoRef.current.srcObject !== liveMediaStream) videoRef.current.srcObject = liveMediaStream;
       videoRef.current.muted = true;
+      if (!shouldAutoplay) return;
       videoRef.current.play().then(() => setVideoReady(true)).catch(() => {
         if (videoRef.current) { videoRef.current.muted = true; videoRef.current.play().then(() => setVideoReady(true)).catch(() => {}); }
       });
     } catch (err) { console.error('Error attaching stream:', err); }
-  }, [liveMediaStream]);
+  }, [liveMediaStream, shouldAutoplay]);
 
   useEffect(() => {
     if (showLiveVideo) { const timer = setTimeout(attachStream, 100); return () => clearTimeout(timer); }
@@ -442,10 +473,10 @@ const ViewerPlayer: React.FC = () => {
   useEffect(() => {
     if (!showLiveVideo) return;
     const checkInterval = setInterval(() => {
-      if (videoRef.current && liveMediaStream && (videoRef.current.paused || !videoRef.current.srcObject)) attachStream();
+      if (videoRef.current && liveMediaStream && (!videoRef.current.srcObject || (shouldAutoplay && videoRef.current.paused))) attachStream();
     }, 2000);
     return () => clearInterval(checkInterval);
-  }, [showLiveVideo, liveMediaStream, attachStream]);
+  }, [showLiveVideo, liveMediaStream, attachStream, shouldAutoplay]);
 
   // Fetch stream data + real-time viewer count subscription
   useEffect(() => {
@@ -910,11 +941,11 @@ const ViewerPlayer: React.FC = () => {
                     <VideoPlayer
                       src={replayUrl || ''}
                       title={`${displayTitle} (Replay)`}
-                      autoPlay
+                      autoPlay={shouldAutoplay}
                       className="absolute inset-0 w-full h-full z-[3]"
                     />
                   ) : (
-                    <video ref={videoRef} autoPlay playsInline muted={isMuted}
+                    <video ref={videoRef} autoPlay={shouldAutoplay} playsInline muted={isMuted}
                       className={`absolute inset-0 w-full h-full object-cover z-[1] transition-opacity duration-300 ${(showLiveVideo && videoReady) || showRemoteVideo || (showRtmpHls && videoReady) ? 'opacity-100' : 'opacity-0 pointer-events-none'}`}
                       onPlaying={() => setVideoReady(true)} onLoadedData={() => setVideoReady(true)}
                       onError={(event) => {
@@ -1224,7 +1255,7 @@ const ViewerPlayer: React.FC = () => {
                           <button onClick={() => setShowQuality(!showQuality)} className="flex items-center gap-1 px-3 py-1.5 rounded-lg text-white text-xs hover:bg-white/10 transition-colors cursor-pointer"><Settings className="w-4 h-4" /> {quality}</button>
                           {showQuality && (
                             <div className="absolute bottom-full right-0 mb-2 bg-gray-900 border border-gray-700 rounded-lg overflow-hidden shadow-xl">
-                              {qualityOptions.map(q => (<button key={q} onClick={() => {
+                              {(useReducedVideoQuality ? ['480p', '360p'] as const : qualityOptions).map(q => (<button key={q} onClick={() => {
                                 qualityRef.current = q;
                                 setQuality(q);
                                 viewerPeerRef.current?.setVideoQuality(q);

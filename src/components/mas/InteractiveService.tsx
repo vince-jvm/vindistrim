@@ -21,7 +21,7 @@ import {
   ScreenShare, PhoneCall, RefreshCw, Maximize2, Minimize2,
   Wifi, WifiOff, Radio, Zap, ServerCrash, ChevronLeft,
   PanelRightClose, PanelRightOpen, Circle, StopCircle,
-  SlidersHorizontal, MonitorSpeaker, Image, Upload, Music2, Play, Pause, Pencil
+  SlidersHorizontal, MonitorSpeaker, Image, Upload, Music2, Play, Pause, Pencil, Save, Trash2
 } from 'lucide-react';
 import { toast } from '@/components/ui/use-toast';
 import { getOptimizedImageUrl } from '@/lib/media-proxy';
@@ -63,11 +63,15 @@ interface ServiceRoom {
 
 interface PrayerRequest {
   id: string;
+  user_id: string | null;
+  room_code: string | null;
   name: string;
   request_text: string;
   is_urgent: boolean;
   status: string;
   created_at: string;
+  prayed_at?: string | null;
+  prayed_by?: string | null;
 }
 
 const serviceTypes = [
@@ -438,6 +442,9 @@ const InteractiveService: React.FC = () => {
   const [prayerUrgent, setPrayerUrgent] = useState(false);
   const [pendingPrayerCount, setPendingPrayerCount] = useState(0);
   const [displayedPrayer, setDisplayedPrayer] = useState<PrayerRequest | null>(null);
+  const [editingPrayerId, setEditingPrayerId] = useState<string | null>(null);
+  const [editingPrayerText, setEditingPrayerText] = useState('');
+  const [savingPrayerId, setSavingPrayerId] = useState<string | null>(null);
 
   // ─── Fetch active rooms from DB ───────────────────────────────────────
   const fetchActiveRooms = useCallback(async () => {
@@ -539,6 +546,8 @@ const InteractiveService: React.FC = () => {
 
     // Try to find the room in DB and auto-join
     const autoJoin = async () => {
+      const pendingTab = sessionStorage.getItem('pending_join_tab');
+      sessionStorage.removeItem('pending_join_tab');
       const { data: dbRoom } = await supabase
         .from('interactive_service_rooms')
         .select('*')
@@ -551,6 +560,10 @@ const InteractiveService: React.FC = () => {
         setLobbyIsHost(isMyRoom);
         setLobbyDisplayName(profile?.name || '');
         setInLobby(true);
+        if (pendingTab === 'chat' || pendingTab === 'prayers') {
+          setChatOpen(true);
+          setShowPrayerFeed(pendingTab === 'prayers');
+        }
         // Do not auto-request camera/microphone on auto-join.
         // Browsers often block getUserMedia prompts unless triggered by a user gesture.
         toast({ title: 'Room Found', description: `Joining "${dbRoom.title}"...` });
@@ -567,6 +580,10 @@ const InteractiveService: React.FC = () => {
         setLobbyIsHost(false);
         setLobbyDisplayName(profile?.name || '');
         setInLobby(true);
+        if (pendingTab === 'chat' || pendingTab === 'prayers') {
+          setChatOpen(true);
+          setShowPrayerFeed(pendingTab === 'prayers');
+        }
         toast({ title: 'Joining Room', description: `Connecting to room ${pendingRoom}...` });
       }
     };
@@ -1760,25 +1777,59 @@ const InteractiveService: React.FC = () => {
     return () => { room.off(RoomEvent.DataReceived, handleDataReceived); };
   }, [inService, user]);
 
-  // ─── Prayer request subscription ──────────────────────────────────────
+  // ─── Room prayer request subscription ─────────────────────────────────
   useEffect(() => {
-    if (!inService) return;
+    if (!inService || !activeRoom?.room_code) return;
+    const roomCode = activeRoom.room_code;
     const loadPrayers = async () => {
-      const { data } = await supabase.from('prayer_requests').select('*').order('created_at', { ascending: false }).limit(50);
-      if (data) { setPrayerRequests(data); setPendingPrayerCount(data.filter((p: any) => p.status === 'pending').length); }
+      const { data, error } = await supabase
+        .from('prayer_requests')
+        .select('*')
+        .eq('room_code', roomCode)
+        .order('created_at', { ascending: false })
+        .limit(50);
+      if (error) {
+        console.error('Could not load room prayer requests:', error);
+        return;
+      }
+      if (data) {
+        setPrayerRequests(data as PrayerRequest[]);
+        setPendingPrayerCount(data.filter((prayer) => prayer.status === 'pending').length);
+      }
     };
-    loadPrayers();
-    const channel = supabase.channel('prayer-feed')
-      .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'prayer_requests' }, (payload) => {
-        setPrayerRequests(prev => [payload.new as PrayerRequest, ...prev]);
-        setPendingPrayerCount(prev => prev + 1);
+    void loadPrayers();
+    const channel = supabase.channel(`prayer-feed:${roomCode}`)
+      .on('postgres_changes', {
+        event: 'INSERT',
+        schema: 'public',
+        table: 'prayer_requests',
+        filter: `room_code=eq.${roomCode}`,
+      }, () => {
+        void loadPrayers();
       })
-      .on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'prayer_requests' }, (payload) => {
-        setPrayerRequests(prev => prev.map(p => p.id === (payload.new as PrayerRequest).id ? payload.new as PrayerRequest : p));
+      .on('postgres_changes', {
+        event: 'UPDATE',
+        schema: 'public',
+        table: 'prayer_requests',
+        filter: `room_code=eq.${roomCode}`,
+      }, (payload) => {
+        const updated = payload.new as PrayerRequest;
+        setPrayerRequests((current) => current.map((prayer) => prayer.id === updated.id ? updated : prayer));
+        void loadPrayers();
+      })
+      .on('postgres_changes', {
+        event: 'DELETE',
+        schema: 'public',
+        table: 'prayer_requests',
+        filter: `room_code=eq.${roomCode}`,
+      }, (payload) => {
+        const deleted = payload.old as PrayerRequest;
+        setPrayerRequests((current) => current.filter((prayer) => prayer.id !== deleted.id));
+        void loadPrayers();
       })
       .subscribe();
     return () => { supabase.removeChannel(channel); };
-  }, [inService]);
+  }, [inService, activeRoom?.room_code]);
 
   const copyToClipboard = (text: string, field: string) => {
     navigator.clipboard.writeText(text).then(() => {
@@ -2200,16 +2251,154 @@ const InteractiveService: React.FC = () => {
 
 
   const handleSubmitPrayer = async () => {
-    if (!prayerText.trim()) return;
-    await supabase.from('prayer_requests').insert({ name: prayerName.trim() || 'Anonymous', request_text: prayerText.trim(), is_urgent: prayerUrgent, status: 'pending' });
-    setPrayerName(''); setPrayerText(''); setPrayerUrgent(false);
-    toast({ title: 'Prayer Submitted' });
+    if (!user?.id) {
+      setShowAuthModal(true);
+      return;
+    }
+    if (!prayerText.trim() || !activeRoom?.room_code || savingPrayerId) return;
+
+    try {
+      const { data, error } = await supabase.from('prayer_requests').insert({
+        user_id: user.id,
+        room_code: activeRoom.room_code,
+        name: prayerName.trim() || profile?.name || 'Anonymous',
+        request_text: prayerText.trim(),
+        is_urgent: prayerUrgent,
+        status: 'pending',
+      }).select('id').single();
+      if (error) throw error;
+
+      setPrayerName('');
+      setPrayerText('');
+      setPrayerUrgent(false);
+      toast({
+        title: 'Prayer submitted',
+        description: activeRoom.is_permanent ? 'Room subscribers will be notified.' : 'Your request was shared in this room.',
+      });
+
+      if (activeRoom.is_permanent && data?.id) {
+        try {
+          const { error: notificationError, data: notificationData } = await supabase.functions.invoke(
+            'notify-room-activity-subscribers',
+            { body: { eventType: 'prayer', eventId: data.id } },
+          );
+          if (notificationError) throw notificationError;
+          if (notificationData?.failed > 0) {
+            toast({
+              title: 'Prayer submitted, some alerts failed',
+              description: `${notificationData.sent} subscribers notified; ${notificationData.failed} could not be reached.`,
+              variant: 'destructive',
+            });
+          }
+        } catch (notificationError) {
+          console.error('Could not notify room subscribers about prayer request:', notificationError);
+          toast({
+            title: 'Prayer submitted, but alerts failed',
+            description: notificationError instanceof Error ? notificationError.message : 'Room subscribers could not be notified.',
+            variant: 'destructive',
+          });
+        }
+      }
+    } catch (error) {
+      console.error('Could not submit room prayer request:', error);
+      toast({
+        title: 'Could not submit prayer request',
+        description: error instanceof Error ? error.message : 'Please try again.',
+        variant: 'destructive',
+      });
+    }
   };
 
   const handleAcceptPrayer = async (prayer: PrayerRequest) => {
-    setDisplayedPrayer(prayer);
-    await supabase.from('prayer_requests').update({ status: 'prayed' }).eq('id', prayer.id);
-    setPendingPrayerCount(prev => Math.max(0, prev - 1));
+    if (!user?.id || !activeRoom?.room_code) return;
+    try {
+      const { data, error } = await supabase
+        .from('prayer_requests')
+        .update({ status: 'prayed', prayed_at: new Date().toISOString(), prayed_by: user.id })
+        .eq('id', prayer.id)
+        .eq('room_code', activeRoom.room_code)
+        .select('id')
+        .maybeSingle();
+      if (error) throw error;
+      if (!data) throw new Error('This prayer request could not be updated.');
+      setDisplayedPrayer(prayer);
+      toast({ title: 'Prayer marked as prayed' });
+    } catch (error) {
+      console.error('Could not update room prayer status:', error);
+      toast({
+        title: 'Could not update prayer status',
+        description: error instanceof Error ? error.message : 'Please try again.',
+        variant: 'destructive',
+      });
+    }
+  };
+
+  const handleSavePrayerEdit = async (prayer: PrayerRequest) => {
+    if (!user?.id || !activeRoom?.room_code || prayer.user_id !== user.id || !editingPrayerText.trim()) return;
+    setSavingPrayerId(prayer.id);
+    try {
+      const { data, error } = await supabase
+        .from('prayer_requests')
+        .update({ request_text: editingPrayerText.trim() })
+        .eq('id', prayer.id)
+        .eq('user_id', user.id)
+        .eq('room_code', activeRoom.room_code)
+        .select('id')
+        .maybeSingle();
+      if (error) throw error;
+      if (!data) throw new Error('This prayer request could not be updated.');
+      setPrayerRequests((current) => current.map((item) => item.id === prayer.id
+        ? { ...item, request_text: editingPrayerText.trim() }
+        : item));
+      setEditingPrayerId(null);
+      setEditingPrayerText('');
+      toast({ title: 'Prayer request updated' });
+    } catch (error) {
+      console.error('Could not edit room prayer request:', error);
+      toast({
+        title: 'Could not edit prayer request',
+        description: error instanceof Error ? error.message : 'Please try again.',
+        variant: 'destructive',
+      });
+    } finally {
+      setSavingPrayerId(null);
+    }
+  };
+
+  const handleDeletePrayer = async (prayer: PrayerRequest) => {
+    if (!user?.id || !activeRoom?.room_code) return;
+    const isAuthor = prayer.user_id === user.id;
+    if (!isAuthor && !isHost) return;
+    try {
+      const { data, error } = isAuthor
+        ? await supabase
+          .from('prayer_requests')
+          .delete()
+          .eq('id', prayer.id)
+          .eq('room_code', activeRoom.room_code)
+          .eq('user_id', user.id)
+          .select('id')
+          .maybeSingle()
+        : await supabase
+          .from('prayer_requests')
+          .delete()
+          .eq('id', prayer.id)
+          .eq('room_code', activeRoom.room_code)
+          .select('id')
+          .maybeSingle();
+      if (error) throw error;
+      if (!data) throw new Error('This prayer request could not be deleted.');
+      setPrayerRequests((current) => current.filter((item) => item.id !== prayer.id));
+      setEditingPrayerId(null);
+      toast({ title: 'Prayer request deleted' });
+    } catch (error) {
+      console.error('Could not delete room prayer request:', error);
+      toast({
+        title: 'Could not delete prayer request',
+        description: error instanceof Error ? error.message : 'Please try again.',
+        variant: 'destructive',
+      });
+    }
   };
 
   const getServiceTypeConfig = (type: string) => serviceTypes.find(s => s.value === type) || serviceTypes[0];
@@ -2239,7 +2428,7 @@ const InteractiveService: React.FC = () => {
   useEffect(() => {
     if (!inService || !activeRoom?.room_code) return;
 
-    const localChatUserId = localStorage.getItem('mas_chat_user_id') || '';
+    const currentChatUserId = user?.id || localStorage.getItem('mas_chat_user_id') || '';
     const channel = supabase
       .channel(`service-chat-unread:${activeRoom.room_code}`)
       .on('postgres_changes', {
@@ -2249,7 +2438,7 @@ const InteractiveService: React.FC = () => {
         filter: `room_code=eq.${activeRoom.room_code}`,
       }, (payload) => {
         const incoming = payload.new as { sender_id?: string; nickname?: string; message?: string };
-        if (!incoming?.sender_id || incoming.sender_id === localChatUserId) return;
+        if (!incoming?.sender_id || incoming.sender_id === currentChatUserId) return;
 
         if (!chatOpen || showPrayerFeed) {
           setUnreadChatCount(prev => prev + 1);
@@ -2264,7 +2453,7 @@ const InteractiveService: React.FC = () => {
     return () => {
       supabase.removeChannel(channel);
     };
-  }, [inService, activeRoom?.room_code, chatOpen, showPrayerFeed]);
+  }, [inService, activeRoom?.room_code, chatOpen, showPrayerFeed, user?.id]);
 
   useEffect(() => {
     if (chatOpen && !showPrayerFeed) {
@@ -2839,6 +3028,7 @@ const InteractiveService: React.FC = () => {
                     <ServiceChat
                       roomCode={streamId}
                       isHost={isHost}
+                      notifySubscribers={Boolean(activeRoom?.is_permanent)}
                       isVisible={chatOpen && !showPrayerFeed}
                       onUnreadChange={(count) => setUnreadChatCount(count)}
                       className="flex-1 min-h-0 rounded-none border-0"
@@ -2860,12 +3050,60 @@ const InteractiveService: React.FC = () => {
                               </div>
                               <span className="text-[10px] text-gray-600">{new Date(prayer.created_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</span>
                             </div>
-                            <p className="text-xs text-gray-300 leading-relaxed mb-2">{prayer.request_text}</p>
-                            {isHost && prayer.status === 'pending' && (
-                              <button onClick={() => handleAcceptPrayer(prayer)} className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-purple-500/15 text-purple-400 text-[10px] font-semibold border border-purple-500/30 hover:bg-purple-500/25 transition-colors">
-                                <Eye className="w-3 h-3" /> Display
-                              </button>
+                            {editingPrayerId === prayer.id ? (
+                              <textarea
+                                value={editingPrayerText}
+                                onChange={(event) => setEditingPrayerText(event.target.value.slice(0, 1000))}
+                                maxLength={1000}
+                                rows={3}
+                                className="mb-2 w-full resize-none rounded-lg border border-gray-700 bg-gray-800 px-2.5 py-2 text-xs text-white focus:border-amber-500 focus:outline-none"
+                                aria-label="Edit prayer request"
+                              />
+                            ) : (
+                              <p className="text-xs text-gray-300 leading-relaxed mb-2">{prayer.request_text}</p>
                             )}
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              {editingPrayerId === prayer.id ? (
+                                <>
+                                  <button
+                                    onClick={() => { void handleSavePrayerEdit(prayer); }}
+                                    disabled={!editingPrayerText.trim() || savingPrayerId === prayer.id}
+                                    className="flex items-center gap-1 rounded-lg bg-emerald-500/10 px-2.5 py-1.5 text-[10px] font-semibold text-emerald-400 hover:bg-emerald-500/20 disabled:opacity-50"
+                                  >
+                                    {savingPrayerId === prayer.id ? <Loader2 className="h-3 w-3 animate-spin" /> : <Save className="h-3 w-3" />}
+                                    Save
+                                  </button>
+                                  <button
+                                    onClick={() => { setEditingPrayerId(null); setEditingPrayerText(''); }}
+                                    className="flex items-center gap-1 rounded-lg bg-gray-800 px-2.5 py-1.5 text-[10px] font-semibold text-gray-400 hover:text-white"
+                                  >
+                                    <X className="h-3 w-3" /> Cancel
+                                  </button>
+                                </>
+                              ) : (
+                                user?.id === prayer.user_id && (
+                                  <button
+                                    onClick={() => { setEditingPrayerId(prayer.id); setEditingPrayerText(prayer.request_text); }}
+                                    className="flex items-center gap-1 rounded-lg bg-cyan-500/10 px-2.5 py-1.5 text-[10px] font-semibold text-cyan-300 hover:bg-cyan-500/20"
+                                  >
+                                    <Pencil className="h-3 w-3" /> Edit
+                                  </button>
+                                )
+                              )}
+                              {isHost && prayer.status === 'pending' && (
+                                <button onClick={() => { void handleAcceptPrayer(prayer); }} className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-purple-500/15 text-purple-400 text-[10px] font-semibold border border-purple-500/30 hover:bg-purple-500/25 transition-colors">
+                                  <Eye className="w-3 h-3" /> Display
+                                </button>
+                              )}
+                              {(user?.id === prayer.user_id || isHost) && editingPrayerId !== prayer.id && (
+                                <button
+                                  onClick={() => { void handleDeletePrayer(prayer); }}
+                                  className="flex items-center gap-1 rounded-lg bg-red-500/10 px-2.5 py-1.5 text-[10px] font-semibold text-red-400 hover:bg-red-500/20"
+                                >
+                                  <Trash2 className="h-3 w-3" /> Delete
+                                </button>
+                              )}
+                            </div>
                             {prayer.status === 'prayed' && <span className="text-[10px] text-emerald-400 flex items-center gap-1"><Check className="w-3 h-3" /> Prayed</span>}
                           </div>
                         ))}
@@ -3137,7 +3375,7 @@ const InteractiveService: React.FC = () => {
                         className="flex items-center justify-center gap-1.5 rounded-xl border border-cyan-500/30 bg-cyan-500/10 px-3 py-2.5 text-xs font-semibold text-cyan-300 transition-colors hover:bg-cyan-500/20 disabled:cursor-not-allowed disabled:opacity-60"
                       >
                         {subscribedRoomIds.has(room.id) ? <BellRing className="h-4 w-4" /> : <Bell className="h-4 w-4" />}
-                        <span>{updatingRoomSubscriptionId === room.id ? 'Saving…' : subscribedRoomIds.has(room.id) ? 'Subscribed' : 'Notify me'}</span>
+                        <span>{updatingRoomSubscriptionId === room.id ? 'Saving…' : subscribedRoomIds.has(room.id) ? 'Subscribed' : 'Subscribe'}</span>
                       </button>
                     )}
                     {isMyRoom && (
