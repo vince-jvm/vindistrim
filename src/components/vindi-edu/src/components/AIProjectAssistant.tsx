@@ -6,7 +6,7 @@ import { useAuth } from '../contexts/AuthContext';
 import { buildPrompt } from '../lib/assignmentPromptLibrary';
 import { exportAcademicDocument, type AcademicDocumentImage } from '../lib/academicDocument';
 import { deleteStudioAsset, deleteStudioProject, generateStudioAsset, getStudioAssetUrl, getStudioProjects, saveGeneratedStudioAsset, saveStudioProject, type StudioProject } from '@/services/marketingStudio';
-import { getVisualRequestDetails, parsePosterDesign, renderProfessionalPoster, type PosterCopy, type PosterFormat } from '../lib/posterRenderer';
+import { createVindiStreamServicesDesign, getVisualRequestDetails, parsePosterDesign, renderProfessionalPoster, type PosterCopy, type PosterDesign, type PosterFormat } from '../lib/posterRenderer';
 import { buildVindiStreamInternalContext, getVindiStreamBrandName } from '../lib/vindiStreamKnowledge';
 import AIChatInterface, { type AIChatMessage, type AssistantMode, type PendingChatAttachment, type SavedChatConversation } from './AIChatInterface';
 import {
@@ -1027,7 +1027,6 @@ export default function AIProjectAssistant() {
       );
 
       if (modeAtSubmit === 'poster' || visualRequest.isVisualRequest) {
-        const visualTitle = visualRequest.title;
         const format: PosterFormat = /\b(square|instagram post|social post)\b/i.test(userMessage)
           ? 'square'
           : /\b(landscape|horizontal|banner|cover photo)\b/i.test(userMessage)
@@ -1035,23 +1034,34 @@ export default function AIProjectAssistant() {
           : 'portrait';
         const isAdvertisement = visualRequest.isAdvertisement;
         const requestedBrandName = getVindiStreamBrandName(userMessage, branding);
-        const designPrompt = `Act as a senior advertising creative director and poster art director. Build a distinctive, information-rich ${isAdvertisement ? 'commercial advertisement' : 'educational poster'} from the exact user brief. Identify the audience, offer or event, main benefit, and desired action. Use only supplied facts; never invent prices, dates, guarantees, features, contact details, or results. Avoid generic slogans and advertising clichés.\n\nCreate concise, readable copy and a visual system. Return only JSON with keys "headline", "eyebrow", "subheadline", "body", "callToAction", "brandName", "accentColor", "colorMode", "layoutStyle", "highlights", "eventDetails", "footer", and "artDirection". Set colorMode to "light" or "dark" to suit the brand and reference. Make highlights an array of up to four objects with short "title" and "detail" fields. Use "features" for product benefits, "process" for steps, and "event" for announcements or events. Include eventDetails and footer only when the user supplied those details. Choose an intentional brand palette (accentColor as a six-digit hex color), strong type hierarchy, a clear hero subject, and composition that leaves readable areas for overlaid type. Use the configured brand name exactly when the user asks for VindiStream; use VindiEducation only when that brand is named. Otherwise use only brands explicitly named by the user.\n\nIf reference images are attached, study their layout, information density, color palette, icon treatment, and visual mood. Create original artwork with a similar design language without copying their exact text, logo, or unrelated brand identity. Do not ask the image model to render text, lettering, logos, or watermarks.\n\nUser brief:\n${userMessage}\n\nInternal brand and feature reference:\n${internalVindiContext || 'No VindiStream reference applies to this request.'}\n\nReference notes:\n${attachmentContext || 'No written reference notes.'}`;
-        const designResponse = await generateContent({
-          type: 'visual',
-          subject: buildAssignmentContext().subject,
-          grade: buildAssignmentContext().academicLevel,
-          topic: visualTitle,
-          format: 'poster-ad-design-plan',
-          context: designPrompt,
-          imageAttachments,
-          userId: user?.id || 'anonymous',
-        });
-        const parsedDesign = parsePosterDesign(
-          cleanGeneratedText(designResponse),
-          visualTitle,
-          requestedBrandName || '',
-        );
-        const design = requestedBrandName
+        const isVindiEducationRequest = /\bvindi\s*edu(?:cation)?\b/i.test(userMessage);
+        const isSpecificVindiFeatureRequest = /\b(?:marketplace|shopping|seller|live streaming|streaming|channels?|chat rooms?|live chat|school|education|students?|teachers?|parents?|ai marketing|marketing studio|payments?|billing|mukuru|mtn momo|paypal)\b/i.test(userMessage);
+        const isVindiStreamServicesBrief = !!requestedBrandName
+          && !isVindiEducationRequest
+          && !isSpecificVindiFeatureRequest
+          && /\b(?:services?|servives?|platform|features?)\b/i.test(userMessage);
+        const servicesBrandName = requestedBrandName || branding.appName || 'VindiStream';
+        const visualTitle = isVindiStreamServicesBrief
+          ? `${servicesBrandName} services`
+          : visualRequest.title;
+        const designPrompt = `Act as a senior advertising creative director and editorial poster designer. Create a distinctive, modern ${isAdvertisement ? 'commercial flyer' : 'educational poster'} tailored to this exact brief, not a generic template. Identify the intended audience, core message, strongest verified benefit, and action. Keep the headline to 2–7 memorable words, body copy concise, and highlights concrete and scannable. Do not use vague productivity/workflow claims, filler slogans, or advertising clichés. Use only supplied or verified facts; never invent integrations, percentages, prices, dates, guarantees, features, contact details, or results.\n\nReturn only JSON with keys "headline", "eyebrow", "subheadline", "body", "callToAction", "brandName", "accentColor", "colorMode", "layoutStyle", "highlights", "eventDetails", "footer", and "artDirection". Use up to four short highlights. Choose a disciplined palette (accentColor must be a six-digit hex color), a clear type hierarchy, and an art-directed hero concept that communicates this subject at a glance. Set colorMode to "light" or "dark" and layoutStyle to "features", "process", or "event". Include eventDetails or footer only when the user supplied those exact details. Use the configured brand name exactly for VindiStream; use VindiEducation only when that product is named. For VindiStream, select service names only from the internal feature reference and never invent product claims.\n\nIf reference images are attached, study their composition, palette, typography, and visual mood, then create original work without copying their text, logo, or unrelated identity. The artwork prompt must describe a specific visual concept, not a stock-photo search. Avoid staged business meetings, generic teams around laptops, random floating icons, clip art, and unrelated scenery. The image model must not render text, lettering, logos, watermarks, labels, or fake interface copy; all typography is added afterward.\n\nUser brief:\n${userMessage}\n\nInternal brand and feature reference:\n${internalVindiContext || 'No VindiStream reference applies to this request.'}\n\nReference notes:\n${attachmentContext || 'No written reference notes.'}`;
+        const parsedDesign: PosterDesign = isVindiStreamServicesBrief
+          ? createVindiStreamServicesDesign(servicesBrandName)
+          : parsePosterDesign(
+            cleanGeneratedText(await generateContent({
+              type: 'visual',
+              subject: buildAssignmentContext().subject,
+              grade: buildAssignmentContext().academicLevel,
+              topic: visualTitle,
+              format: 'poster-ad-design-plan',
+              context: designPrompt,
+              imageAttachments,
+              userId: user?.id || 'anonymous',
+            })),
+            visualTitle,
+            requestedBrandName || '',
+          );
+        const design: PosterDesign = requestedBrandName && !isVindiStreamServicesBrief
           ? { ...parsedDesign, brandName: requestedBrandName }
           : parsedDesign;
         const educationBrief = /\b(education|school|learning|student|teacher|course|classroom)\b/i.test(`${userMessage} ${attachmentContext}`);
@@ -1059,7 +1069,7 @@ export default function AIProjectAssistant() {
           ? 'Show an authentic, contemporary learning scene with engaged learners and a teacher using a real learning environment; avoid mountains, sunrise landscapes, staged stock-photo poses, and unrelated scenery.'
           : 'Depict the actual product or service in a believable context; avoid unrelated scenery, generic landscapes, and staged stock-photo poses.';
         const highlightConcepts = design.highlights?.map(({ title, detail }) => `${title}: ${detail}`).join('; ');
-        const imagePrompt = `Create original, premium full-bleed background artwork for "${visualTitle}", not a finished poster, advertisement layout, or mockup. Brief: ${userMessage.slice(0, 360)}. Art direction: ${design.artDirection}. Supporting visual cues: ${highlightConcepts || design.subheadline || design.body}. ${sceneGuidance} Use brand colors ${design.accentColor} and a ${design.colorMode} visual treatment suited to a ${design.layoutStyle}-based composition. Internal brand reference: ${internalVindiContext || 'No VindiStream brand reference applies.'} Create a compelling, relevant hero subject and supporting details; keep important subjects within the central 80% of the frame. Reserve the lower 55% as clean, low-detail negative space for copy that will be typeset separately. Do not render text, letters, numbers, logos, watermarks, labels, UI, panels, cards, badges, borders, or frames.`;
+        const imagePrompt = `Create original, premium full-bleed artwork for "${visualTitle}", not a finished flyer, poster, layout, or mockup. Brief: ${userMessage.slice(0, 360)}. Art direction: ${design.artDirection}. Supporting visual cues: ${highlightConcepts || design.subheadline || design.body}. ${sceneGuidance} Use brand colors ${design.accentColor} and a ${design.colorMode} visual treatment. Internal brand reference: ${internalVindiContext || 'No VindiStream brand reference applies.'} Make the hero concept specific, art-directed, and visually striking; keep important subjects in the upper half and within the central 80% of the frame. Preserve the lower half as low-detail negative space for a professionally typeset panel. Prefer a custom editorial illustration or carefully art-directed product scene over generic stock-photo compositions. Do not render text, letters, numbers, logos, watermarks, labels, fake interface copy, panels, cards, badges, borders, or frames.`;
         conversationConfigRef.current = {
           ...conversationConfigRef.current,
           title: visualTitle,

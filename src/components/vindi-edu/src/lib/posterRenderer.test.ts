@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { getVisualRequestDetails, parsePosterDesign, renderProfessionalPoster } from './posterRenderer';
+import { createVindiStreamServicesDesign, getVisualRequestDetails, parsePosterDesign, renderProfessionalPoster } from './posterRenderer';
 
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -58,6 +58,25 @@ describe('parsePosterDesign', () => {
     });
   });
 
+  it('uses only verified VindiStream services in the platform overview flyer', () => {
+    const design = createVindiStreamServicesDesign('VindiStream');
+
+    expect(design).toMatchObject({
+      headline: 'Shop. Stream. Connect. Learn.',
+      brandName: 'VindiStream',
+      layoutStyle: 'features',
+      colorMode: 'dark',
+      callToAction: 'Explore VindiStream',
+    });
+    expect(design.highlights).toEqual([
+      { title: 'Marketplace', detail: 'Products and seller stores' },
+      { title: 'Live streaming', detail: 'Channels, schedules and recordings' },
+      { title: 'Live chat', detail: 'Interactive audience sessions' },
+      { title: 'Education + AI marketing', detail: 'VindiEducation and AI Marketing Studio' },
+    ]);
+    expect(design.artDirection).toContain('not a stock photograph');
+  });
+
   describe('getVisualRequestDetails', () => {
     it('recognizes an ad design request when the action follows the visual format', () => {
       expect(getVisualRequestDetails('I want to do a visual ad design')).toEqual({
@@ -75,14 +94,23 @@ describe('parsePosterDesign', () => {
       });
     });
 
-    it('renders copy inside the poster canvas without adding a panel over the artwork', async () => {
-      const textCalls: Array<{ x: number; y: number; maxWidth: number }> = [];
+    it('recognizes a VindiStream service flyer as a commercial design request', () => {
+      expect(getVisualRequestDetails('Design a professional flyer about VindiStream servives')).toEqual({
+        isVisualRequest: true,
+        isAdvertisement: true,
+        title: 'VindiStream servives',
+      });
+    });
+
+    it('composes a high-contrast type panel, feature tiles, and a distinct call to action', async () => {
+      const textCalls: Array<{ text: string; x: number; y: number; maxWidth: number }> = [];
       let font = '10px Arial';
       const context = {
         get font() { return font; },
         set font(value: string) { font = value; },
-        fillText: (_text: string, x: number, y: number, maxWidth: number) => textCalls.push({ x, y, maxWidth }),
+        fillText: (text: string, x: number, y: number, maxWidth: number) => textCalls.push({ text, x, y, maxWidth }),
         measureText: (text: string) => ({ width: text.length * Number(font.match(/(\d+(?:\.\d+)?)px/)?.[1] || 10) * 0.55 }),
+        createLinearGradient: () => ({ addColorStop: vi.fn() }),
         drawImage: vi.fn(),
         fillRect: vi.fn(),
         toBlob: (callback: BlobCallback) => callback(new Blob()),
@@ -125,7 +153,7 @@ describe('parsePosterDesign', () => {
 
       expect(canvas.width).toBe(1080);
       expect(canvas.height).toBe(1350);
-      expect(context.fillRect).not.toHaveBeenCalled();
+      expect(context.fillRect).toHaveBeenCalled();
       expect(textCalls.length).toBeGreaterThan(0);
       for (const call of textCalls) {
         expect(call.x).toBeGreaterThanOrEqual(0);
@@ -133,6 +161,8 @@ describe('parsePosterDesign', () => {
         expect(call.y).toBeLessThan(canvas.height);
         expect(call.maxWidth).toBeLessThanOrEqual(canvas.width - call.x);
       }
+      expect(textCalls.map(({ text }) => text)).toContain('Register today');
+      expect(textCalls.map(({ text }) => text)).not.toContain('COMMUNITY EVENT');
     });
   });
 });
