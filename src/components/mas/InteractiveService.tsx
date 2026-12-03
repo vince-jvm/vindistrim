@@ -467,8 +467,8 @@ const InteractiveService: React.FC = () => {
   useEffect(() => { fetchActiveRooms(); }, [fetchActiveRooms]);
 
   useEffect(() => {
-    if (!isMobileApp || !user?.id) {
-      setSubscribedRoomIds(new Set());
+    setSubscribedRoomIds(new Set());
+    if (!user?.id) {
       return;
     }
 
@@ -491,10 +491,9 @@ const InteractiveService: React.FC = () => {
 
     void loadRoomSubscriptions();
     return () => { cancelled = true; };
-  }, [isMobileApp, user?.id]);
+  }, [user?.id]);
 
   const handleToggleRoomSubscription = useCallback(async (room: ServiceRoom) => {
-    if (!isMobileApp) return;
     if (!user?.id) {
       setShowAuthModal(true);
       return;
@@ -515,16 +514,24 @@ const InteractiveService: React.FC = () => {
           next.delete(room.id);
           return next;
         });
-        toast({ title: 'Room alerts turned off', description: `You will no longer be notified when ${room.title} goes live.` });
+        toast({
+          title: isMobileApp ? 'Room alerts turned off' : 'Room subscription removed',
+          description: `You have unsubscribed from ${room.title}.`,
+        });
       } else {
-        await registerMobilePushToken(user.id);
+        if (isMobileApp) await registerMobilePushToken(user.id);
         const { error } = await supabase
           .from('interactive_service_room_subscriptions')
           .upsert({ room_id: room.id, user_id: user.id }, { onConflict: 'room_id,user_id' });
         if (error) throw error;
 
         setSubscribedRoomIds((current) => new Set(current).add(room.id));
-        toast({ title: 'Room alerts enabled', description: `We will notify you on this device when ${room.title} goes live.` });
+        toast({
+          title: isMobileApp ? 'Room alerts enabled' : 'Room subscription saved',
+          description: isMobileApp
+            ? `We will notify you on this device when ${room.title} goes live.`
+            : `Your subscription to ${room.title} is saved. Push alerts are available in the mobile app.`,
+        });
       }
     } catch (error) {
       console.error('Could not update permanent room notifications:', error);
@@ -3366,7 +3373,7 @@ const InteractiveService: React.FC = () => {
                       }`}>
                       <Video className="w-4 h-4" /> {isMyRoom ? 'Rejoin as Host' : 'Join Meeting'}
                     </button>
-                    {isMobileApp && room.is_permanent && (
+                    {room.is_permanent && (
                       <button
                         type="button"
                         onClick={() => { void handleToggleRoomSubscription(room); }}
