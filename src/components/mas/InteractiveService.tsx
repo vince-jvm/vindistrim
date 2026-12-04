@@ -3,6 +3,7 @@ import { useAuth } from '@/contexts/AuthContext';
 import { useAppContext } from '@/contexts/AppContext';
 import { supabase } from '@/lib/supabase';
 import { isNativeMobileApp, registerMobilePushToken } from '@/lib/mobile-push';
+import DirectMessages from '@/components/mas/DirectMessages';
 import ServiceChat from '@/components/mas/ServiceChat';
 import ParticipantTile from '@/components/mas/ParticipantTile';
 import {
@@ -3296,7 +3297,7 @@ const InteractiveService: React.FC = () => {
   return (
     <div className="min-h-screen bg-slate-100 px-2 pb-5 pt-16 sm:px-4 lg:px-6">
       <div className="mx-auto h-[calc(100dvh-5rem)] min-h-[620px] max-w-[1700px] overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-xl shadow-slate-300/40 sm:rounded-[26px]">
-        <div className="grid h-full min-h-0 grid-cols-1 grid-rows-[minmax(0,18rem)_minmax(0,1fr)] xl:grid-cols-[176px_280px_minmax(0,1fr)_292px] xl:grid-rows-1">
+        <div className={`grid h-full min-h-0 grid-cols-1 ${dashboardTab === 'chats' ? 'grid-rows-1 xl:grid-cols-[176px_minmax(0,1fr)_292px]' : 'grid-rows-[minmax(0,18rem)_minmax(0,1fr)] xl:grid-cols-[176px_280px_minmax(0,1fr)_292px] xl:grid-rows-1'}`}>
           <aside className="hidden flex-col bg-[#0b245c] px-4 py-5 text-white xl:flex">
             <div className="mb-9 px-1">
               <div className="flex items-center gap-2.5">
@@ -3338,10 +3339,10 @@ const InteractiveService: React.FC = () => {
             </div>
           </aside>
 
-          <aside className="flex min-h-0 flex-col border-b border-slate-200 bg-white xl:border-b-0 xl:border-r">
+          <aside className={dashboardTab === 'chats' ? 'hidden' : 'flex min-h-0 flex-col border-b border-slate-200 bg-white xl:border-b-0 xl:border-r'}>
             <div className="flex items-center justify-between px-4 pb-3 pt-4 sm:px-5">
               <div>
-                <h1 className="text-lg font-bold text-slate-900">{dashboardTab === 'chats' ? 'Conversations' : 'Rooms'}</h1>
+                <h1 className="text-lg font-bold text-slate-900">Rooms</h1>
                 <p className="mt-0.5 text-xs text-slate-500">{activeRooms.length} available room{activeRooms.length === 1 ? '' : 's'}</p>
               </div>
               <button
@@ -3430,7 +3431,7 @@ const InteractiveService: React.FC = () => {
                 </button>
               </div>
               <div className="flex items-center gap-2 text-xs text-slate-600 sm:gap-3">
-                <span className="hidden items-center gap-1.5 sm:flex"><span className="h-2 w-2 rounded-full bg-emerald-500" /> Online ({activeRooms.filter((room) => room.is_active).length})</span>
+                <span className="hidden items-center gap-1.5 sm:flex"><span className="h-2 w-2 rounded-full bg-emerald-500" /> Live rooms ({activeRooms.filter((room) => room.is_active).length})</span>
                 <button
                   type="button"
                   onClick={() => setShowJoinModal(true)}
@@ -3442,58 +3443,7 @@ const InteractiveService: React.FC = () => {
             </header>
 
             {dashboardTab === 'chats' ? (
-              selectedDashboardRoom ? (
-                <>
-                  <div className="flex items-center justify-between gap-3 border-b border-slate-200 bg-white px-4 py-3 sm:px-6">
-                    <div className="flex min-w-0 items-center gap-3">
-                      <div className={`flex h-10 w-10 shrink-0 items-center justify-center overflow-hidden rounded-full bg-gradient-to-br ${getServiceTypeConfig(selectedDashboardRoom.service_type).gradient} text-white`}>
-                        {(selectedDashboardRoom.room_banner || selectedDashboardRoom.event_poster)
-                          ? <img src={getOptimizedImageUrl(selectedDashboardRoom.room_banner || selectedDashboardRoom.event_poster || '')} alt="" className="h-full w-full object-cover" />
-                          : getServiceTypeConfig(selectedDashboardRoom.service_type).icon}
-                      </div>
-                      <div className="min-w-0">
-                        <h2 className="truncate text-sm font-bold text-slate-900">{selectedDashboardRoom.title}</h2>
-                        <p className="truncate text-xs text-slate-500">
-                          {selectedDashboardRoom.is_active ? 'Live now' : 'Permanent room'} · {selectedDashboardRoom.participant_count} participant{selectedDashboardRoom.participant_count === 1 ? '' : 's'}
-                        </p>
-                      </div>
-                    </div>
-                    <button
-                      type="button"
-                      onClick={() => handleJoinActiveRoom(selectedDashboardRoom, Boolean(selectedDashboardRoom.host_id && (selectedDashboardRoom.host_id === user?.id || selectedDashboardRoom.host_id === profile?.id)))}
-                      className="flex shrink-0 items-center gap-2 rounded-xl bg-blue-600 px-3 py-2.5 text-xs font-semibold text-white transition-colors hover:bg-blue-700 sm:px-4"
-                    >
-                      <Video className="h-4 w-4" /><span className="hidden sm:inline">Join room</span><span className="sm:hidden">Join</span>
-                    </button>
-                  </div>
-                  <div className="min-h-0 flex-1 overflow-hidden p-2 sm:p-4">
-                    <ServiceChat
-                      roomCode={selectedDashboardRoom.room_code}
-                      isHost={Boolean(selectedDashboardRoom.host_id && (selectedDashboardRoom.host_id === user?.id || selectedDashboardRoom.host_id === profile?.id))}
-                      notifySubscribers={Boolean(selectedDashboardRoom.is_permanent)}
-                      isVisible
-                      className="h-full min-h-0"
-                    />
-                  </div>
-                </>
-              ) : (
-                <div className="flex flex-1 flex-col items-center justify-center px-6 text-center">
-                  <div className="flex h-16 w-16 items-center justify-center rounded-2xl bg-blue-50 text-blue-600"><MessageSquare className="h-8 w-8" /></div>
-                  <h2 className="mt-4 text-lg font-bold text-slate-900">Your conversations start here</h2>
-                  <p className="mt-2 max-w-sm text-sm text-slate-500">Select a room to open its live chat, or create a room and invite your community.</p>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      if (!isAuthenticated) { setShowAuthModal(true); return; }
-                      handleCloseRoomModal();
-                      setShowCreateModal(true);
-                    }}
-                    className="mt-5 flex items-center gap-2 rounded-xl bg-blue-600 px-4 py-3 text-sm font-semibold text-white hover:bg-blue-700"
-                  >
-                    <Plus className="h-4 w-4" /> Create a room
-                  </button>
-                </div>
-              )
+              <DirectMessages />
             ) : (
               <div className="min-h-0 flex-1 overflow-y-auto p-4 sm:p-6">
                 <div className="mb-5 flex items-center justify-between gap-4">
