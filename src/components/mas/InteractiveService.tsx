@@ -21,7 +21,8 @@ import {
   ScreenShare, PhoneCall, RefreshCw, Maximize2, Minimize2,
   Wifi, WifiOff, Radio, Zap, ServerCrash, ChevronLeft,
   PanelRightClose, PanelRightOpen, Circle, StopCircle,
-  SlidersHorizontal, MonitorSpeaker, Image, Upload, Music2, Play, Pause, Pencil, Save, Trash2
+  SlidersHorizontal, MonitorSpeaker, Image, Upload, Music2, Play, Pause, Pencil, Save, Trash2,
+  Search
 } from 'lucide-react';
 import { toast } from '@/components/ui/use-toast';
 import { getOptimizedImageUrl } from '@/lib/media-proxy';
@@ -114,6 +115,9 @@ const InteractiveService: React.FC = () => {
   // DB rooms
   const [activeRooms, setActiveRooms] = useState<ServiceRoom[]>([]);
   const [loadingRooms, setLoadingRooms] = useState(true);
+  const [dashboardTab, setDashboardTab] = useState<'chats' | 'rooms'>('chats');
+  const [dashboardSearch, setDashboardSearch] = useState('');
+  const [selectedDashboardRoomId, setSelectedDashboardRoomId] = useState('');
   const [subscribedRoomIds, setSubscribedRoomIds] = useState<Set<string>>(new Set());
   const [updatingRoomSubscriptionId, setUpdatingRoomSubscriptionId] = useState<string | null>(null);
   const isMobileApp = isNativeMobileApp();
@@ -3277,177 +3281,362 @@ const InteractiveService: React.FC = () => {
   // ═══════════════════════════════════════════════════════════════════════
   // ─── DISCOVERY VIEW ───────────────────────────────────────────────────
   // ═══════════════════════════════════════════════════════════════════════
+  const selectedDashboardRoom = activeRooms.find((room) => room.id === selectedDashboardRoomId)
+    || activeRooms[0]
+    || null;
+  const matchingDashboardRooms = activeRooms.filter((room) => {
+    const query = dashboardSearch.trim().toLowerCase();
+    return !query || [room.title, room.host_name, room.description, room.service_type]
+      .some((value) => value?.toLowerCase().includes(query));
+  });
+  const popularRooms = [...matchingDashboardRooms]
+    .sort((a, b) => b.participant_count - a.participant_count)
+    .slice(0, 5);
+
   return (
-    <div className="min-h-screen bg-gray-950 pt-16 pb-12">
-      <div className="relative overflow-hidden">
-        <div className="absolute inset-0">
-          <div className="absolute top-0 left-1/4 w-[600px] h-[400px] bg-purple-500/10 rounded-full blur-[150px]" />
-          <div className="absolute bottom-0 right-1/4 w-[500px] h-[300px] bg-cyan-500/8 rounded-full blur-[120px]" />
-        </div>
-        <div className="relative max-w-6xl mx-auto px-4 sm:px-6 pt-12 pb-8">
-          <div className="text-center mb-10">
-            <div className="inline-flex items-center gap-2 px-4 py-2 rounded-full bg-purple-500/10 border border-purple-500/20 mb-6">
-              <Video className="w-4 h-4 text-purple-400" />
-              <span className="text-sm text-purple-400 font-medium">Chat Rooms</span>
+    <div className="min-h-screen bg-slate-100 px-2 pb-5 pt-16 sm:px-4 lg:px-6">
+      <div className="mx-auto h-[calc(100dvh-5rem)] min-h-[620px] max-w-[1700px] overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-xl shadow-slate-300/40 sm:rounded-[26px]">
+        <div className="grid h-full min-h-0 grid-cols-1 grid-rows-[minmax(0,18rem)_minmax(0,1fr)] xl:grid-cols-[176px_280px_minmax(0,1fr)_292px] xl:grid-rows-1">
+          <aside className="hidden flex-col bg-[#0b245c] px-4 py-5 text-white xl:flex">
+            <div className="mb-9 px-1">
+              <div className="flex items-center gap-2.5">
+                <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-blue-500 text-xl font-black">V</div>
+                <div className="text-lg font-bold tracking-tight">Vindi<span className="text-cyan-300">Stream</span></div>
+              </div>
+              <p className="mt-1 text-[10px] text-blue-200">Connect · Chat · Share</p>
             </div>
-            <h1 className="text-3xl sm:text-5xl font-bold text-white mb-4">
-              Live <span className="bg-gradient-to-r from-purple-400 to-cyan-400 bg-clip-text text-transparent">Chat Rooms</span>
-            </h1>
-            <p className="text-base sm:text-lg text-gray-400 max-w-2xl mx-auto">
-              Join or host live chat rooms with real multi-participant video powered by LiveKit SFU.
-            </p>
-          </div>
+            <nav className="space-y-2" aria-label="Messaging navigation">
+              <button
+                type="button"
+                onClick={() => setDashboardTab('chats')}
+                className={`flex w-full items-center gap-3 rounded-xl px-3 py-3 text-left text-sm font-semibold transition-colors ${dashboardTab === 'chats' ? 'bg-blue-600 text-white shadow-lg shadow-blue-950/20' : 'text-blue-100 hover:bg-white/10'}`}
+              >
+                <MessageSquare className="h-4 w-4" /> Chats
+              </button>
+              <button
+                type="button"
+                onClick={() => setDashboardTab('rooms')}
+                className={`flex w-full items-center gap-3 rounded-xl px-3 py-3 text-left text-sm font-semibold transition-colors ${dashboardTab === 'rooms' ? 'bg-blue-600 text-white shadow-lg shadow-blue-950/20' : 'text-blue-100 hover:bg-white/10'}`}
+              >
+                <Users className="h-4 w-4" /> Rooms
+              </button>
+            </nav>
+            <div className="mt-auto rounded-2xl bg-white/10 p-3">
+              <p className="text-xs font-semibold">Host a room</p>
+              <p className="mt-1 text-[10px] leading-relaxed text-blue-100">Bring your community together for a live conversation.</p>
+              <button
+                type="button"
+                onClick={() => {
+                  if (!isAuthenticated) { setShowAuthModal(true); return; }
+                  handleCloseRoomModal();
+                  setShowCreateModal(true);
+                }}
+                className="mt-3 w-full rounded-lg bg-amber-400 px-2 py-2 text-[11px] font-bold text-slate-900 transition-colors hover:bg-amber-300"
+              >
+                Create a room
+              </button>
+            </div>
+          </aside>
 
-
-          <div className="flex flex-wrap justify-center gap-4 mb-12">
-            <button onClick={() => { if (!isAuthenticated) { setShowAuthModal(true); return; } handleCloseRoomModal(); setShowCreateModal(true); }}
-              className="flex items-center gap-3 px-6 sm:px-8 py-3 sm:py-4 rounded-xl bg-gradient-to-r from-purple-500 to-indigo-600 text-white font-semibold text-base sm:text-lg hover:shadow-2xl hover:shadow-purple-500/25 transition-all">
-              <Plus className="w-5 h-5" /> Host a Meeting
-            </button>
-            <button onClick={() => setShowJoinModal(true)}
-              className="flex items-center gap-3 px-6 sm:px-8 py-3 sm:py-4 rounded-xl bg-white/5 border border-white/10 text-white font-semibold text-base sm:text-lg hover:bg-white/10 transition-all">
-              <Link2 className="w-5 h-5" /> Join via Link
-            </button>
-          </div>
-        </div>
-      </div>
-
-      <div className="max-w-6xl mx-auto px-4 sm:px-6">
-        {/* Active Rooms from DB */}
-        {loadingRooms ? (
-          <div className="flex items-center justify-center py-12"><Loader2 className="w-8 h-8 text-purple-400 animate-spin" /></div>
-        ) : activeRooms.length > 0 && (
-          <div className="mb-12">
-            <h2 className="text-xl font-bold text-white mb-6 flex items-center gap-2">
-              <span className="w-2 h-2 bg-red-500 rounded-full animate-pulse" /> Live & Permanent Rooms ({activeRooms.length})
-            </h2>
-            <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-4">
-              {activeRooms.map((room) => {
+          <aside className="flex min-h-0 flex-col border-b border-slate-200 bg-white xl:border-b-0 xl:border-r">
+            <div className="flex items-center justify-between px-4 pb-3 pt-4 sm:px-5">
+              <div>
+                <h1 className="text-lg font-bold text-slate-900">{dashboardTab === 'chats' ? 'Conversations' : 'Rooms'}</h1>
+                <p className="mt-0.5 text-xs text-slate-500">{activeRooms.length} available room{activeRooms.length === 1 ? '' : 's'}</p>
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  if (!isAuthenticated) { setShowAuthModal(true); return; }
+                  handleCloseRoomModal();
+                  setShowCreateModal(true);
+                }}
+                aria-label="Create a room"
+                className="rounded-lg bg-blue-600 p-2 text-white transition-colors hover:bg-blue-700"
+              >
+                <Plus className="h-4 w-4" />
+              </button>
+            </div>
+            <label className="mx-4 mb-3 flex items-center gap-2 rounded-xl bg-slate-100 px-3 py-2.5 text-slate-400 sm:mx-5">
+              <Search className="h-4 w-4 shrink-0" />
+              <input
+                value={dashboardSearch}
+                onChange={(event) => setDashboardSearch(event.target.value)}
+                placeholder="Search rooms..."
+                className="min-w-0 flex-1 bg-transparent text-xs text-slate-800 outline-none placeholder:text-slate-400"
+                aria-label="Search chat rooms"
+              />
+            </label>
+            <div className="min-h-0 flex-1 overflow-y-auto px-2 pb-3 sm:px-3">
+              {loadingRooms ? (
+                <div className="flex justify-center py-10"><Loader2 className="h-5 w-5 animate-spin text-blue-500" /></div>
+              ) : matchingDashboardRooms.length === 0 ? (
+                <div className="px-3 py-8 text-center">
+                  <MessageSquare className="mx-auto h-7 w-7 text-slate-300" />
+                  <p className="mt-2 text-sm font-medium text-slate-600">{dashboardSearch ? 'No matching rooms' : 'No rooms yet'}</p>
+                  <p className="mt-1 text-xs text-slate-400">{dashboardSearch ? 'Try another search.' : 'Create a room to start chatting.'}</p>
+                </div>
+              ) : matchingDashboardRooms.map((room) => {
                 const config = getServiceTypeConfig(room.service_type);
-                const isMyRoom = Boolean(room.host_id && (room.host_id === user?.id || room.host_id === profile?.id));
+                const selected = selectedDashboardRoom?.id === room.id;
                 return (
-                  <div key={room.id} className="overflow-hidden rounded-2xl bg-gray-900/60 border border-gray-800/50 hover:border-purple-500/30 transition-all">
-                    <div className="relative h-32 overflow-hidden bg-gray-800">
-                      {(room.room_banner || room.event_poster) ? (
-                        <img
-                          src={getOptimizedImageUrl(room.room_banner || room.event_poster || '')}
-                          alt=""
-                          className="absolute inset-0 h-full w-full object-cover"
-                        />
-                      ) : (
-                        <div className={`absolute inset-0 bg-gradient-to-br ${config.gradient}`} />
-                      )}
-                      <div className="absolute inset-0 bg-gradient-to-t from-gray-950/90 via-gray-950/20 to-transparent" />
-                      {room.room_banner && room.event_poster && (
-                        <img
-                          src={getOptimizedImageUrl(room.event_poster)}
-                          alt={`${room.title} thumbnail`}
-                          className="absolute bottom-3 left-4 h-14 w-20 rounded-lg border border-white/30 object-cover shadow-lg"
-                        />
-                      )}
-                    </div>
-                    <div className="p-5">
-                    <div className="flex items-start gap-3 mb-4">
-                      <div className={`w-11 h-11 rounded-xl bg-gradient-to-br ${config.gradient} flex items-center justify-center text-white flex-shrink-0`}>
-                        {config.icon}
-                      </div>
-                      <div className="flex-1 min-w-0">
-                        <h3 className="text-sm font-bold text-white truncate">{room.title}</h3>
-                        <p className="text-xs text-gray-500">by {room.host_name} · {config.label}</p>
-                      </div>
-                      <span className={`flex items-center gap-1 px-2 py-0.5 rounded-lg flex-shrink-0 ${room.is_active ? 'bg-emerald-500/15 border border-emerald-500/30' : 'bg-cyan-500/15 border border-cyan-500/30'}`}>
-                        <span className={`w-1.5 h-1.5 rounded-full ${room.is_active ? 'bg-emerald-400 animate-pulse' : 'bg-cyan-400'}`} />
-                        <span className={`text-[10px] font-bold ${room.is_active ? 'text-emerald-400' : 'text-cyan-400'}`}>{room.is_active ? 'LIVE' : 'PERMANENT'}</span>
+                  <button
+                    key={room.id}
+                    type="button"
+                    onClick={() => setSelectedDashboardRoomId(room.id)}
+                    aria-pressed={selected}
+                    className={`mb-1 flex w-full items-center gap-3 rounded-xl px-3 py-3 text-left transition-colors ${selected ? 'bg-blue-50' : 'hover:bg-slate-50'}`}
+                  >
+                    <span className={`relative flex h-11 w-11 shrink-0 items-center justify-center overflow-hidden rounded-full bg-gradient-to-br ${config.gradient} text-white`}>
+                      {(room.room_banner || room.event_poster)
+                        ? <img src={getOptimizedImageUrl(room.room_banner || room.event_poster || '')} alt="" className="h-full w-full object-cover" />
+                        : config.icon}
+                      {room.is_active && <span className="absolute bottom-0 right-0 h-3 w-3 rounded-full border-2 border-white bg-emerald-500" />}
+                    </span>
+                    <span className="min-w-0 flex-1">
+                      <span className="flex items-center justify-between gap-2">
+                        <span className="truncate text-sm font-semibold text-slate-900">{room.title}</span>
+                        <span className="shrink-0 text-[10px] text-slate-400">{room.is_active ? 'Live' : 'Room'}</span>
                       </span>
-                    </div>
-                    {room.description && <p className="text-xs text-gray-400 mb-3 line-clamp-2">{room.description}</p>}
-                    <div className="flex items-center gap-3 mb-4 text-xs text-gray-500">
-                      <span className="flex items-center gap-1"><Users className="w-3.5 h-3.5" /> {room.participant_count}/{room.max_participants}</span>
-                      <span className="flex items-center gap-1"><Radio className="w-3.5 h-3.5" /> LiveKit</span>
-                      {room.is_recording && <span className="flex items-center gap-1 text-red-400"><Circle className="w-2.5 h-2.5 fill-red-500" /> REC</span>}
-                    </div>
-                    <div className="flex flex-wrap gap-2">
-                    <button onClick={() => handleJoinActiveRoom(room, isMyRoom)}
-                      className={`basis-full flex-1 flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl text-sm font-semibold transition-all sm:basis-auto ${
-                        isMyRoom ? `bg-gradient-to-r ${config.gradient} text-white hover:shadow-lg` : 'bg-purple-500/10 text-purple-400 border border-purple-500/20 hover:bg-purple-500/20'
-                      }`}>
-                      <Video className="w-4 h-4" /> {isMyRoom ? 'Rejoin as Host' : 'Join Meeting'}
-                    </button>
-                    {room.is_permanent && (
-                      <button
-                        type="button"
-                        onClick={() => { void handleToggleRoomSubscription(room); }}
-                        disabled={updatingRoomSubscriptionId === room.id}
-                        aria-pressed={subscribedRoomIds.has(room.id)}
-                        className="flex items-center justify-center gap-1.5 rounded-xl border border-cyan-500/30 bg-cyan-500/10 px-3 py-2.5 text-xs font-semibold text-cyan-300 transition-colors hover:bg-cyan-500/20 disabled:cursor-not-allowed disabled:opacity-60"
-                      >
-                        {subscribedRoomIds.has(room.id) ? <BellRing className="h-4 w-4" /> : <Bell className="h-4 w-4" />}
-                        <span>{updatingRoomSubscriptionId === room.id ? 'Saving…' : subscribedRoomIds.has(room.id) ? 'Subscribed' : 'Subscribe'}</span>
-                      </button>
-                    )}
-                    {isMyRoom && (
-                      <button
-                        onClick={() => handleEditRoom(room)}
-                        className="flex items-center justify-center gap-1.5 rounded-xl border border-gray-700 bg-gray-800 px-3 py-2.5 text-sm font-semibold text-gray-300 transition-colors hover:border-purple-500/50 hover:text-white"
-                        aria-label={`Edit ${room.title}`}
-                      >
-                        <Pencil className="h-4 w-4" />
-                        <span className="hidden sm:inline">Edit</span>
-                      </button>
-                    )}
-                    </div>
-                    </div>
-                  </div>
+                      <span className="mt-1 block truncate text-xs text-slate-500">{room.description || `${config.label} · ${room.host_name}`}</span>
+                    </span>
+                  </button>
                 );
               })}
             </div>
-          </div>
-        )}
+            <div className="border-t border-slate-100 px-4 py-3 text-xs text-slate-500 sm:px-5">
+              Signed in as <span className="font-semibold text-slate-700">{profile?.name || user?.email?.split('@')[0] || 'Guest'}</span>
+            </div>
+          </aside>
 
-        {/* Meeting Types */}
-        <div className="mb-12">
-          <h2 className="text-xl font-bold text-white mb-6">Meeting Types</h2>
-          <div className="grid sm:grid-cols-3 gap-4">
-            {serviceTypes.map((type) => (
-              <div key={type.value} className="p-6 rounded-2xl bg-gray-900/60 border border-gray-800/50 hover:border-purple-500/30 transition-all group cursor-pointer"
-                onClick={() => { if (!isAuthenticated) { setShowAuthModal(true); return; } handleCloseRoomModal(); setFormServiceType(type.value); setShowCreateModal(true); }}>
-                <div className={`w-14 h-14 rounded-xl bg-gradient-to-br ${type.gradient} flex items-center justify-center text-white mb-4 group-hover:scale-110 transition-transform`}>
-                  {type.icon}
-                </div>
-                <h3 className="text-lg font-bold text-white mb-2">{type.label}</h3>
-                <p className="text-sm text-gray-400 mb-4">
-                  {type.value === 'church-service' && 'Run executive town halls with moderated Q&A and audience engagement.'}
-                  {type.value === 'online-service' && 'Host webinars for global teams, clients, and partners in one room.'}
-                  {type.value === 'prophetic-service' && 'Launch products with live demos, chat, and audience feedback.'}
-                  {type.value === 'meeting' && 'Collaborate with your internal teams in secure live sessions.'}
-                </p>
-                <div className="flex items-center gap-2 text-sm text-purple-400 font-medium group-hover:gap-3 transition-all">
-                  Start Meeting <ChevronRight className="w-4 h-4" />
-                </div>
+          <main className="flex min-h-0 min-w-0 flex-col bg-slate-50">
+            <header className="flex min-h-[68px] items-center justify-between gap-3 border-b border-slate-200 bg-white px-4 sm:px-6">
+              <div className="flex items-center gap-1 rounded-full bg-slate-100 p-1">
+                <button
+                  type="button"
+                  onClick={() => setDashboardTab('chats')}
+                  aria-pressed={dashboardTab === 'chats'}
+                  className={`flex items-center gap-2 rounded-full px-4 py-2 text-xs font-semibold transition-colors ${dashboardTab === 'chats' ? 'bg-blue-600 text-white shadow-sm' : 'text-slate-600 hover:text-slate-900'}`}
+                >
+                  <MessageSquare className="h-4 w-4" /> Chats
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setDashboardTab('rooms')}
+                  aria-pressed={dashboardTab === 'rooms'}
+                  className={`flex items-center gap-2 rounded-full px-4 py-2 text-xs font-semibold transition-colors ${dashboardTab === 'rooms' ? 'bg-blue-600 text-white shadow-sm' : 'text-slate-600 hover:text-slate-900'}`}
+                >
+                  <Users className="h-4 w-4" /> Rooms
+                </button>
               </div>
-            ))}
-          </div>
-        </div>
+              <div className="flex items-center gap-2 text-xs text-slate-600 sm:gap-3">
+                <span className="hidden items-center gap-1.5 sm:flex"><span className="h-2 w-2 rounded-full bg-emerald-500" /> Online ({activeRooms.filter((room) => room.is_active).length})</span>
+                <button
+                  type="button"
+                  onClick={() => setShowJoinModal(true)}
+                  className="rounded-lg border border-slate-200 px-3 py-2 font-semibold text-slate-700 transition-colors hover:bg-slate-50"
+                >
+                  Join via link
+                </button>
+              </div>
+            </header>
 
-        {/* Features */}
-        <div className="p-6 sm:p-8 rounded-2xl bg-gradient-to-br from-purple-500/5 via-indigo-500/5 to-cyan-500/5 border border-purple-500/20">
-          <h3 className="text-xl font-bold text-white mb-6 text-center">Production-Ready Video Conferencing</h3>
-          <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-4">
-            {[
-              { icon: <Radio className="w-5 h-5" />, title: 'LiveKit SFU Architecture', desc: 'Selective Forwarding Unit handles WebRTC distribution, TURN/STUN, and scales to thousands' },
-              { icon: <Zap className="w-5 h-5" />, title: 'Adaptive Bitrate & Simulcast', desc: 'Automatic quality adjustment based on network conditions' },
-              { icon: <Monitor className="w-5 h-5" />, title: 'Screen Sharing', desc: 'Share your screen, slide decks, and product demos' },
-              { icon: <MessageSquare className="w-5 h-5" />, title: 'Live Chat & Q&A', desc: 'Real-time chat and question management during meetings' },
-              { icon: <Camera className="w-5 h-5" />, title: 'Pre-Join Lobby', desc: 'Test camera and microphone before joining the meeting' },
-              { icon: <Shield className="w-5 h-5" />, title: 'DTLS Encrypted', desc: 'End-to-end encrypted media with host moderation tools' },
-            ].map((feat, i) => (
-              <div key={i} className="p-4 rounded-xl bg-gray-800/20 border border-gray-700/20">
-                <div className="w-10 h-10 rounded-lg bg-purple-500/10 flex items-center justify-center text-purple-400 mb-3">{feat.icon}</div>
-                <h4 className="text-sm font-bold text-white mb-1">{feat.title}</h4>
-                <p className="text-xs text-gray-400">{feat.desc}</p>
+            {dashboardTab === 'chats' ? (
+              selectedDashboardRoom ? (
+                <>
+                  <div className="flex items-center justify-between gap-3 border-b border-slate-200 bg-white px-4 py-3 sm:px-6">
+                    <div className="flex min-w-0 items-center gap-3">
+                      <div className={`flex h-10 w-10 shrink-0 items-center justify-center overflow-hidden rounded-full bg-gradient-to-br ${getServiceTypeConfig(selectedDashboardRoom.service_type).gradient} text-white`}>
+                        {(selectedDashboardRoom.room_banner || selectedDashboardRoom.event_poster)
+                          ? <img src={getOptimizedImageUrl(selectedDashboardRoom.room_banner || selectedDashboardRoom.event_poster || '')} alt="" className="h-full w-full object-cover" />
+                          : getServiceTypeConfig(selectedDashboardRoom.service_type).icon}
+                      </div>
+                      <div className="min-w-0">
+                        <h2 className="truncate text-sm font-bold text-slate-900">{selectedDashboardRoom.title}</h2>
+                        <p className="truncate text-xs text-slate-500">
+                          {selectedDashboardRoom.is_active ? 'Live now' : 'Permanent room'} · {selectedDashboardRoom.participant_count} participant{selectedDashboardRoom.participant_count === 1 ? '' : 's'}
+                        </p>
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => handleJoinActiveRoom(selectedDashboardRoom, Boolean(selectedDashboardRoom.host_id && (selectedDashboardRoom.host_id === user?.id || selectedDashboardRoom.host_id === profile?.id)))}
+                      className="flex shrink-0 items-center gap-2 rounded-xl bg-blue-600 px-3 py-2.5 text-xs font-semibold text-white transition-colors hover:bg-blue-700 sm:px-4"
+                    >
+                      <Video className="h-4 w-4" /><span className="hidden sm:inline">Join room</span><span className="sm:hidden">Join</span>
+                    </button>
+                  </div>
+                  <div className="min-h-0 flex-1 overflow-hidden p-2 sm:p-4">
+                    <ServiceChat
+                      roomCode={selectedDashboardRoom.room_code}
+                      isHost={Boolean(selectedDashboardRoom.host_id && (selectedDashboardRoom.host_id === user?.id || selectedDashboardRoom.host_id === profile?.id))}
+                      notifySubscribers={Boolean(selectedDashboardRoom.is_permanent)}
+                      isVisible
+                      className="h-full min-h-0"
+                    />
+                  </div>
+                </>
+              ) : (
+                <div className="flex flex-1 flex-col items-center justify-center px-6 text-center">
+                  <div className="flex h-16 w-16 items-center justify-center rounded-2xl bg-blue-50 text-blue-600"><MessageSquare className="h-8 w-8" /></div>
+                  <h2 className="mt-4 text-lg font-bold text-slate-900">Your conversations start here</h2>
+                  <p className="mt-2 max-w-sm text-sm text-slate-500">Select a room to open its live chat, or create a room and invite your community.</p>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (!isAuthenticated) { setShowAuthModal(true); return; }
+                      handleCloseRoomModal();
+                      setShowCreateModal(true);
+                    }}
+                    className="mt-5 flex items-center gap-2 rounded-xl bg-blue-600 px-4 py-3 text-sm font-semibold text-white hover:bg-blue-700"
+                  >
+                    <Plus className="h-4 w-4" /> Create a room
+                  </button>
+                </div>
+              )
+            ) : (
+              <div className="min-h-0 flex-1 overflow-y-auto p-4 sm:p-6">
+                <div className="mb-5 flex items-center justify-between gap-4">
+                  <div>
+                    <h2 className="text-xl font-bold text-slate-900">Discover rooms</h2>
+                    <p className="mt-1 text-sm text-slate-500">Join live conversations or follow a permanent room.</p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (!isAuthenticated) { setShowAuthModal(true); return; }
+                      handleCloseRoomModal();
+                      setShowCreateModal(true);
+                    }}
+                    className="flex shrink-0 items-center gap-2 rounded-xl bg-blue-600 px-3 py-2.5 text-xs font-semibold text-white hover:bg-blue-700 sm:px-4 sm:text-sm"
+                  >
+                    <Plus className="h-4 w-4" /> Create room
+                  </button>
+                </div>
+                {loadingRooms ? (
+                  <div className="flex justify-center py-12"><Loader2 className="h-6 w-6 animate-spin text-blue-500" /></div>
+                ) : matchingDashboardRooms.length === 0 ? (
+                  <div className="rounded-2xl border border-dashed border-slate-300 bg-white px-6 py-12 text-center">
+                    <Users className="mx-auto h-8 w-8 text-slate-300" />
+                    <p className="mt-3 text-sm font-semibold text-slate-700">{dashboardSearch ? 'No rooms match your search' : 'No rooms are available yet'}</p>
+                    <p className="mt-1 text-xs text-slate-500">Create a room or try another search.</p>
+                  </div>
+                ) : (
+                  <div className="grid gap-4 md:grid-cols-2">
+                    {matchingDashboardRooms.map((room) => {
+                      const config = getServiceTypeConfig(room.service_type);
+                      const isMyRoom = Boolean(room.host_id && (room.host_id === user?.id || room.host_id === profile?.id));
+                      return (
+                        <article key={room.id} className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
+                          <div className="relative h-32 bg-slate-200">
+                            {(room.room_banner || room.event_poster)
+                              ? <img src={getOptimizedImageUrl(room.room_banner || room.event_poster || '')} alt="" className="h-full w-full object-cover" />
+                              : <div className={`flex h-full items-center justify-center bg-gradient-to-br ${config.gradient} text-white`}>{config.icon}</div>}
+                            <span className={`absolute right-3 top-3 rounded-full px-2.5 py-1 text-[10px] font-bold ${room.is_active ? 'bg-emerald-500 text-white' : 'bg-white/90 text-slate-700'}`}>
+                              {room.is_active ? 'LIVE' : 'PERMANENT'}
+                            </span>
+                          </div>
+                          <div className="p-4">
+                            <div className="flex items-start justify-between gap-3">
+                              <div className="min-w-0">
+                                <h3 className="truncate text-sm font-bold text-slate-900">{room.title}</h3>
+                                <p className="mt-1 text-xs text-slate-500">{config.label}{room.host_name ? ` · ${room.host_name}` : ''}</p>
+                              </div>
+                              <span className="flex shrink-0 items-center gap-1 text-xs text-slate-500"><Users className="h-3.5 w-3.5" />{room.participant_count}</span>
+                            </div>
+                            {room.description && <p className="mt-3 line-clamp-2 text-xs leading-relaxed text-slate-500">{room.description}</p>}
+                            <div className="mt-4 flex flex-wrap gap-2">
+                              <button
+                                type="button"
+                                onClick={() => handleJoinActiveRoom(room, isMyRoom)}
+                                className="flex flex-1 items-center justify-center gap-2 rounded-lg bg-blue-600 px-3 py-2.5 text-xs font-semibold text-white hover:bg-blue-700"
+                              >
+                                <Video className="h-4 w-4" /> {isMyRoom ? 'Rejoin as host' : 'Join room'}
+                              </button>
+                              {room.is_permanent && (
+                                <button
+                                  type="button"
+                                  onClick={() => { void handleToggleRoomSubscription(room); }}
+                                  disabled={updatingRoomSubscriptionId === room.id}
+                                  aria-pressed={subscribedRoomIds.has(room.id)}
+                                  className="flex items-center gap-1.5 rounded-lg border border-slate-200 px-3 py-2.5 text-xs font-semibold text-slate-600 hover:bg-slate-50 disabled:opacity-60"
+                                >
+                                  {subscribedRoomIds.has(room.id) ? <BellRing className="h-4 w-4" /> : <Bell className="h-4 w-4" />}
+                                  {subscribedRoomIds.has(room.id) ? 'Following' : 'Follow'}
+                                </button>
+                              )}
+                              {isMyRoom && (
+                                <button
+                                  type="button"
+                                  onClick={() => handleEditRoom(room)}
+                                  aria-label={`Edit ${room.title}`}
+                                  className="rounded-lg border border-slate-200 p-2.5 text-slate-500 hover:bg-slate-50 hover:text-slate-900"
+                                >
+                                  <Pencil className="h-4 w-4" />
+                                </button>
+                              )}
+                            </div>
+                          </div>
+                        </article>
+                      );
+                    })}
+                  </div>
+                )}
               </div>
-            ))}
-          </div>
+            )}
+          </main>
+
+          <aside className="hidden min-h-0 flex-col border-l border-slate-200 bg-white xl:flex">
+            <div className="flex items-center justify-between border-b border-slate-100 px-5 py-5">
+              <div>
+                <h2 className="text-base font-bold text-slate-900">Popular Rooms</h2>
+                <p className="mt-1 text-xs text-slate-500">Join a community conversation</p>
+              </div>
+              <button type="button" onClick={() => setDashboardTab('rooms')} className="text-xs font-semibold text-blue-600 hover:text-blue-700">See all →</button>
+            </div>
+            <div className="min-h-0 flex-1 space-y-3 overflow-y-auto p-4">
+              {loadingRooms ? (
+                <div className="flex justify-center py-8"><Loader2 className="h-5 w-5 animate-spin text-blue-500" /></div>
+              ) : popularRooms.length === 0 ? (
+                <p className="px-2 py-6 text-center text-xs text-slate-500">Rooms you can join will appear here.</p>
+              ) : popularRooms.map((room) => {
+                const config = getServiceTypeConfig(room.service_type);
+                const isMyRoom = Boolean(room.host_id && (room.host_id === user?.id || room.host_id === profile?.id));
+                return (
+                  <article key={room.id} className="flex gap-3 rounded-xl border border-slate-100 p-2.5">
+                    <div className={`flex h-14 w-14 shrink-0 items-center justify-center overflow-hidden rounded-lg bg-gradient-to-br ${config.gradient} text-white`}>
+                      {(room.room_banner || room.event_poster)
+                        ? <img src={getOptimizedImageUrl(room.room_banner || room.event_poster || '')} alt="" className="h-full w-full object-cover" />
+                        : config.icon}
+                    </div>
+                    <div className="min-w-0 flex-1">
+                      <h3 className="truncate text-xs font-bold text-slate-900">{room.title}</h3>
+                      <p className="mt-1 text-[11px] text-slate-500">{room.participant_count} members</p>
+                      <div className="mt-2 flex items-center justify-between gap-2">
+                        <span className={`text-[10px] font-semibold ${room.is_active ? 'text-emerald-600' : 'text-slate-400'}`}>{room.is_active ? 'Live now' : config.label}</span>
+                        <button
+                          type="button"
+                          onClick={() => { setSelectedDashboardRoomId(room.id); handleJoinActiveRoom(room, isMyRoom); }}
+                          className="rounded-full bg-blue-600 px-3 py-1 text-[10px] font-bold text-white hover:bg-blue-700"
+                        >
+                          Join
+                        </button>
+                      </div>
+                    </div>
+                  </article>
+                );
+              })}
+            </div>
+            <div className="border-t border-slate-100 p-4">
+              <button
+                type="button"
+                onClick={() => setShowJoinModal(true)}
+                className="flex w-full items-center justify-center gap-2 rounded-xl border border-slate-200 px-3 py-3 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+              >
+                <Link2 className="h-4 w-4" /> Join with a room link
+              </button>
+            </div>
+          </aside>
         </div>
       </div>
 
