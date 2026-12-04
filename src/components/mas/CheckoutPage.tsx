@@ -49,8 +49,6 @@ const ZAMBIAN_CITIES: Record<string, string[]> = {
   'Western Province': ['Mongu', 'Senanga', 'Kaoma', 'Sesheke'],
 };
 
-const formatKwacha = (cents: number) => `K${(cents / 100).toFixed(2)}`;
-
 const CheckoutPage: React.FC = () => {
   const { setCurrentView, setShowAuthModal } = useAppContext();
   const { cart, clearCart } = useCart();
@@ -318,22 +316,22 @@ const CheckoutPage: React.FC = () => {
 
   if (cart.length === 0 && step !== 'confirmation') {
     return (
-      <div className="min-h-screen bg-gray-950 pt-20 flex flex-col items-center justify-center">
-        <ShoppingBag className="w-16 h-16 text-gray-600 mb-4" />
-        <h2 className="text-xl font-bold text-white mb-2">Your Cart is Empty</h2>
-        <button onClick={() => setCurrentView('estore' as any)} className="mt-4 px-6 py-3 rounded-xl bg-purple-500/15 text-purple-400 font-medium hover:bg-purple-500/25">Continue Shopping</button>
+      <div className="min-h-screen bg-slate-50 pt-20 flex flex-col items-center justify-center">
+        <ShoppingBag className="w-16 h-16 text-slate-300 mb-4" />
+        <h2 className="text-xl font-bold text-slate-900 mb-2">Your Cart is Empty</h2>
+        <button onClick={() => setCurrentView('estore' as any)} className="mt-4 px-6 py-3 rounded-xl bg-indigo-50 text-indigo-700 font-medium hover:bg-indigo-100">Continue Shopping</button>
       </div>
     );
   }
 
   if (step === 'confirmation') {
     return (
-      <div className="min-h-screen bg-gray-950 pt-20 flex flex-col items-center justify-center text-center px-4">
+      <div className="min-h-screen bg-slate-50 pt-20 flex flex-col items-center justify-center text-center px-4">
         <div className="w-20 h-20 rounded-full bg-emerald-500/20 border border-emerald-500/30 flex items-center justify-center mb-6"><Check className="w-10 h-10 text-emerald-400" /></div>
-        <h1 className="text-3xl font-bold text-white mb-3">Order Submitted</h1>
-        <p className="text-gray-400 max-w-md mb-2">Thank you for your order. Track payment and fulfilment updates in My Orders as the store confirms them.</p>
+        <h1 className="text-3xl font-bold text-slate-900 mb-3">Order Submitted</h1>
+        <p className="text-slate-600 max-w-md mb-2">Thank you for your order. Track payment and fulfilment updates in My Orders as the store confirms them.</p>
         {orderIds.length > 0 && (
-          <div className="text-sm text-gray-500 mb-2 space-y-1">
+          <div className="text-sm text-slate-500 mb-2 space-y-1">
             {orderIds.map(id => <p key={id}>Order #{id.slice(0, 8).toUpperCase()}</p>)}
           </div>
         )}
@@ -342,12 +340,12 @@ const CheckoutPage: React.FC = () => {
             <Clock className="w-4 h-4 text-amber-400" />
             <span className="text-sm font-semibold text-amber-400">Payment Pending Verification</span>
           </div>
-          <p className="text-xs text-gray-400">Your orders are pending payment confirmation. Once we verify your payment, we'll update the status and begin processing delivery.</p>
+          <p className="text-xs text-slate-600">Your orders are pending payment confirmation. Once we verify your payment, we'll update the status and begin processing delivery.</p>
         </div>
         <div className="flex gap-3">
-          <button onClick={() => setCurrentView('estore' as any)} className="px-8 py-3 rounded-xl bg-gradient-to-r from-purple-500 to-indigo-600 text-white font-bold hover:shadow-lg hover:shadow-purple-500/25 transition-all">Continue Shopping</button>
+          <button onClick={() => setCurrentView('estore' as any)} className="px-8 py-3 rounded-xl bg-indigo-600 text-white font-bold hover:bg-indigo-700 hover:shadow-lg hover:shadow-indigo-200 transition-all">Continue Shopping</button>
           {isAuthenticated && (
-            <button onClick={() => setCurrentView('my-orders' as any)} className="px-8 py-3 rounded-xl bg-gray-800 text-gray-300 font-medium hover:bg-gray-700 transition-colors">Track Orders</button>
+            <button onClick={() => setCurrentView('my-orders' as any)} className="px-8 py-3 rounded-xl bg-white border border-slate-200 text-slate-700 font-medium hover:bg-slate-50 transition-colors">Track Orders</button>
           )}
         </div>
       </div>
@@ -355,10 +353,10 @@ const CheckoutPage: React.FC = () => {
   }
 
   return (
-    <div className="min-h-screen bg-gray-950 pt-20 pb-12">
+    <div className="min-h-screen bg-slate-50 pt-20 pb-12">
       <div className="max-w-5xl mx-auto px-4 sm:px-6">
         <button onClick={() => step === 'shipping' ? setCurrentView('estore' as any) : setStep('shipping')}
-          className="flex items-center gap-2 text-sm text-gray-400 hover:text-white mb-6 transition-colors group">
+          className="flex items-center gap-2 text-sm text-slate-600 hover:text-indigo-700 mb-6 transition-colors group">
           <ArrowLeft className="w-4 h-4 group-hover:-translate-x-1 transition-transform" /> {step === 'shipping' ? 'Back to Store' : 'Back to Delivery Info'}
         </button>
 
@@ -366,13 +364,13 @@ const CheckoutPage: React.FC = () => {
         <div className="flex items-center gap-4 mb-8">
           {['Delivery Info', 'Payment'].map((s, i) => (
             <React.Fragment key={s}>
-              <div className={`flex items-center gap-2 ${i === 0 ? (step === 'shipping' ? 'text-purple-400' : 'text-emerald-400') : (step === 'payment' ? 'text-purple-400' : 'text-gray-600')}`}>
-                <div className={`w-8 h-8 rounded-full flex items-center justify-center text-sm font-bold ${i === 0 ? (step === 'shipping' ? 'bg-purple-500/20 border border-purple-500/40' : 'bg-emerald-500/20 border border-emerald-500/40') : (step === 'payment' ? 'bg-purple-500/20 border border-purple-500/40' : 'bg-gray-800 border border-gray-700')}`}>
+              <div className={`flex items-center gap-2 ${i === 0 ? (step === 'shipping' ? 'text-indigo-700' : 'text-emerald-700') : (step === 'payment' ? 'text-indigo-700' : 'text-slate-400')}`}>
+                <div className={`w-8 h-8 rounded-full flex items-center justify-center text-sm font-bold ${i === 0 ? (step === 'shipping' ? 'bg-indigo-50 border border-indigo-200' : 'bg-emerald-50 border border-emerald-200') : (step === 'payment' ? 'bg-indigo-50 border border-indigo-200' : 'bg-slate-100 border border-slate-200')}`}>
                   {step !== 'shipping' && i === 0 ? <Check className="w-4 h-4" /> : i + 1}
                 </div>
                 <span className="text-sm font-medium">{s}</span>
               </div>
-              {i < 1 && <div className={`flex-1 h-0.5 ${step === 'payment' ? 'bg-purple-500/40' : 'bg-gray-800'}`} />}
+              {i < 1 && <div className={`flex-1 h-0.5 ${step === 'payment' ? 'bg-indigo-300' : 'bg-slate-200'}`} />}
             </React.Fragment>
           ))}
         </div>
@@ -381,63 +379,63 @@ const CheckoutPage: React.FC = () => {
           <div className="lg:col-span-3">
             {step === 'shipping' && (
               <div className="space-y-6">
-                <h2 className="text-xl font-bold text-white">Delivery Information</h2>
+                <h2 className="text-xl font-bold text-slate-900">Delivery Information</h2>
                 <div className="grid grid-cols-2 gap-4">
                   <div className="col-span-2">
-                    <label className="block text-sm text-gray-400 mb-1">Full Name *</label>
+                    <label className="block text-sm text-slate-600 mb-1">Full Name *</label>
                     <input type="text" value={address.name} onChange={e => setAddress(a => ({ ...a, name: e.target.value }))}
-                      placeholder="e.g. Vincent Miyende" className="w-full px-4 py-3 rounded-xl bg-gray-900/80 border border-gray-800/50 text-white focus:outline-none focus:border-purple-500/50" />
+                      placeholder="e.g. Vincent Miyende" className="w-full px-4 py-3 rounded-xl bg-white border border-slate-200 text-slate-900 placeholder:text-slate-400 focus:outline-none focus:border-indigo-400 focus:ring-4 focus:ring-indigo-100" />
                   </div>
                   <div>
-                    <label className="block text-sm text-gray-400 mb-1">Email *</label>
+                    <label className="block text-sm text-slate-600 mb-1">Email *</label>
                     <input type="email" value={address.email} onChange={e => setAddress(a => ({ ...a, email: e.target.value }))}
-                      placeholder="email@example.com" className="w-full px-4 py-3 rounded-xl bg-gray-900/80 border border-gray-800/50 text-white focus:outline-none focus:border-purple-500/50" />
+                      placeholder="email@example.com" className="w-full px-4 py-3 rounded-xl bg-white border border-slate-200 text-slate-900 placeholder:text-slate-400 focus:outline-none focus:border-indigo-400 focus:ring-4 focus:ring-indigo-100" />
                   </div>
                   <div>
-                    <label className="block text-sm text-gray-400 mb-1">Phone Number *</label>
+                    <label className="block text-sm text-slate-600 mb-1">Phone Number *</label>
                     <input type="tel" value={address.phone} onChange={e => setAddress(a => ({ ...a, phone: e.target.value }))}
-                      placeholder="+260 7XX XXX XXX" className="w-full px-4 py-3 rounded-xl bg-gray-900/80 border border-gray-800/50 text-white focus:outline-none focus:border-purple-500/50" />
+                      placeholder="+260 7XX XXX XXX" className="w-full px-4 py-3 rounded-xl bg-white border border-slate-200 text-slate-900 placeholder:text-slate-400 focus:outline-none focus:border-indigo-400 focus:ring-4 focus:ring-indigo-100" />
                   </div>
                   <div className="col-span-2">
-                    <label className="block text-sm text-gray-400 mb-1">Street Address / Plot Number *</label>
+                    <label className="block text-sm text-slate-600 mb-1">Street Address / Plot Number *</label>
                     <input type="text" value={address.line1} onChange={e => setAddress(a => ({ ...a, line1: e.target.value }))}
-                      placeholder="e.g. Plot 123, Cairo Road" className="w-full px-4 py-3 rounded-xl bg-gray-900/80 border border-gray-800/50 text-white focus:outline-none focus:border-purple-500/50" />
+                      placeholder="e.g. Plot 123, Cairo Road" className="w-full px-4 py-3 rounded-xl bg-white border border-slate-200 text-slate-900 placeholder:text-slate-400 focus:outline-none focus:border-indigo-400 focus:ring-4 focus:ring-indigo-100" />
                   </div>
                   <div>
-                    <label className="block text-sm text-gray-400 mb-1">Province *</label>
+                    <label className="block text-sm text-slate-600 mb-1">Province *</label>
                     <select value={address.state} onChange={e => {
                       const prov = e.target.value;
                       setAddress(a => ({ ...a, state: prov, city: '' }));
                       calculateTax(prov);
                     }}
-                      className="w-full px-4 py-3 rounded-xl bg-gray-900/80 border border-gray-800/50 text-white focus:outline-none focus:border-purple-500/50 appearance-none">
+                      className="w-full px-4 py-3 rounded-xl bg-white border border-slate-200 text-slate-900 focus:outline-none focus:border-indigo-400 focus:ring-4 focus:ring-indigo-100 appearance-none">
                       <option value="">Select Province</option>
                       {ZAMBIAN_PROVINCES.map(p => <option key={p} value={p}>{p}</option>)}
                     </select>
                   </div>
                   <div>
-                    <label className="block text-sm text-gray-400 mb-1">City / Town *</label>
+                    <label className="block text-sm text-slate-600 mb-1">City / Town *</label>
                     <select value={address.city} onChange={e => setAddress(a => ({ ...a, city: e.target.value }))}
-                      className="w-full px-4 py-3 rounded-xl bg-gray-900/80 border border-gray-800/50 text-white focus:outline-none focus:border-purple-500/50 appearance-none"
+                      className="w-full px-4 py-3 rounded-xl bg-white border border-slate-200 text-slate-900 focus:outline-none focus:border-indigo-400 focus:ring-4 focus:ring-indigo-100 appearance-none disabled:bg-slate-100 disabled:text-slate-400"
                       disabled={!address.state}>
                       <option value="">{address.state ? 'Select City' : 'Select province first'}</option>
                       {(ZAMBIAN_CITIES[address.state] || []).map(c => <option key={c} value={c}>{c}</option>)}
                     </select>
                   </div>
                   <div>
-                    <label className="block text-sm text-gray-400 mb-1">Postal Code</label>
+                    <label className="block text-sm text-slate-600 mb-1">Postal Code</label>
                     <input type="text" value={address.zip} onChange={e => setAddress(a => ({ ...a, zip: e.target.value }))}
-                      placeholder="e.g. 10101" className="w-full px-4 py-3 rounded-xl bg-gray-900/80 border border-gray-800/50 text-white focus:outline-none focus:border-purple-500/50" />
+                      placeholder="e.g. 10101" className="w-full px-4 py-3 rounded-xl bg-white border border-slate-200 text-slate-900 placeholder:text-slate-400 focus:outline-none focus:border-indigo-400 focus:ring-4 focus:ring-indigo-100" />
                   </div>
                   <div>
-                    <label className="block text-sm text-gray-400 mb-1">Country</label>
-                    <div className="flex items-center gap-2 px-4 py-3 rounded-xl bg-gray-900/80 border border-gray-800/50">
+                    <label className="block text-sm text-slate-600 mb-1">Country</label>
+                    <div className="flex items-center gap-2 px-4 py-3 rounded-xl bg-white border border-slate-200">
                       <span className="text-lg">🇿🇲</span>
-                      <span className="text-white font-medium">Zambia</span>
+                      <span className="text-slate-900 font-medium">Zambia</span>
                     </div>
                   </div>
                 </div>
-                <button onClick={handleShippingSubmit} className="w-full py-4 rounded-xl bg-gradient-to-r from-purple-500 to-indigo-600 text-white font-bold text-lg hover:shadow-lg hover:shadow-purple-500/25 transition-all">
+                <button onClick={handleShippingSubmit} className="w-full py-4 rounded-xl bg-indigo-600 text-white font-bold text-lg hover:bg-indigo-700 hover:shadow-lg hover:shadow-indigo-200 transition-all">
                   Continue to Payment
                 </button>
               </div>
@@ -445,59 +443,59 @@ const CheckoutPage: React.FC = () => {
 
             {step === 'payment' && (
               <div className="space-y-6">
-                <h2 className="text-xl font-bold text-white">Payment Instructions</h2>
-                <p className="text-sm text-gray-400">You have {storeOrders.length} store order(s). Enter a payment reference for each store below.</p>
+                <h2 className="text-xl font-bold text-slate-900">Payment Instructions</h2>
+                <p className="text-sm text-slate-600">You have {storeOrders.length} store order(s). Enter a payment reference for each store below.</p>
 
                 {!user?.id && (
                   <div className="flex flex-col gap-3 rounded-xl border border-amber-500/30 bg-amber-500/10 p-4 sm:flex-row sm:items-center sm:justify-between">
                     <p className="text-sm text-amber-200">Sign in or create an account to place this order and track its delivery.</p>
-                    <button onClick={() => setShowAuthModal(true)} className="shrink-0 rounded-lg bg-amber-400 px-4 py-2 text-sm font-semibold text-gray-950 hover:bg-amber-300">
+                    <button onClick={() => setShowAuthModal(true)} className="shrink-0 rounded-lg bg-amber-400 px-4 py-2 text-sm font-semibold text-slate-950 hover:bg-amber-300">
                       Sign In / Create Account
                     </button>
                   </div>
                 )}
 
                 {storeOrders.map((storeOrder) => (
-                  <div key={storeOrder.store_id} className="border border-gray-800 rounded-2xl bg-gray-900/60 p-6 space-y-4">
-                    <h3 className="text-lg font-bold text-white">{storeOrder.store_name}</h3>
-                    <div className="text-sm text-gray-400 space-y-2">
-                      <p>Amount: <span className="text-white font-semibold">{formatMinorUnits(storeOrder.total, storeOrder.currency)}</span></p>
+                  <div key={storeOrder.store_id} className="border border-slate-200 rounded-2xl bg-white p-6 space-y-4 shadow-sm">
+                    <h3 className="text-lg font-bold text-slate-900">{storeOrder.store_name}</h3>
+                    <div className="text-sm text-slate-600 space-y-2">
+                      <p>Amount: <span className="text-slate-900 font-semibold">{formatMinorUnits(storeOrder.total, storeOrder.currency)}</span></p>
                       {storeOrder.banking_details?.payment_instruction && (
-                        <div className="p-3 rounded-lg bg-gray-800/30 border border-gray-700/30">
-                          <p className="text-xs text-gray-500 mb-1">Payment Instructions</p>
-                          <p className="text-white">{storeOrder.banking_details.payment_instruction}</p>
+                        <div className="p-3 rounded-lg bg-slate-50 border border-slate-200">
+                          <p className="text-xs text-slate-500 mb-1">Payment Instructions</p>
+                          <p className="text-slate-800">{storeOrder.banking_details.payment_instruction}</p>
                         </div>
                       )}
                     </div>
 
                     <div className="space-y-3">
-                      <label className="block text-sm text-gray-400">Payment Method</label>
+                      <label className="block text-sm text-slate-600">Payment Method</label>
                       <div className="grid sm:grid-cols-2 gap-3">
                         {(['mtn-momo', 'airtel-money', 'zamtel-kwacha', 'mukuru'] as const).map(method => (
                           <button key={method} onClick={() => setStorePaymentRefs(r => ({ ...r, [storeOrder.store_id]: { ...r[storeOrder.store_id], method } }))}
-                            className={`p-3 rounded-lg border text-left ${storeOrder.paymentMethod === method ? 'bg-purple-500/10 border-purple-500/30' : 'bg-gray-800/30 border-gray-700/30 hover:border-gray-600'}`}>
-                            <p className="text-sm font-semibold text-white">{getPaymentLabel(method)}</p>
+                            className={`p-3 rounded-lg border text-left ${storeOrder.paymentMethod === method ? 'bg-indigo-50 border-indigo-300' : 'bg-white border-slate-200 hover:border-indigo-200'}`}>
+                            <p className="text-sm font-semibold text-slate-800">{getPaymentLabel(method)}</p>
                           </button>
                         ))}
                       </div>
                     </div>
 
                     <div>
-                      <label className="block text-sm text-gray-400 mb-2">Payment Reference *</label>
+                      <label className="block text-sm text-slate-600 mb-2">Payment Reference *</label>
                       <input type="text" value={storeOrder.paymentRef} onChange={e => setStorePaymentRefs(r => ({ ...r, [storeOrder.store_id]: { ...r[storeOrder.store_id], ref: e.target.value } }))}
                         placeholder={`Enter ${getPaymentLabel(storeOrder.paymentMethod)} reference`}
-                        className="w-full px-4 py-3 rounded-xl bg-gray-900/80 border border-gray-800/50 text-white placeholder-gray-500 focus:outline-none focus:border-purple-500/50" />
+                        className="w-full px-4 py-3 rounded-xl bg-white border border-slate-200 text-slate-900 placeholder:text-slate-400 focus:outline-none focus:border-indigo-400 focus:ring-4 focus:ring-indigo-100" />
                     </div>
                   </div>
                 ))}
 
                 <button onClick={handlePlaceOrder} disabled={placingOrder}
-                  className="w-full flex items-center justify-center gap-2 py-4 rounded-xl bg-gradient-to-r from-purple-500 to-indigo-600 text-white font-bold text-lg hover:shadow-lg hover:shadow-purple-500/25 transition-all disabled:opacity-50 disabled:cursor-not-allowed">
+                  className="w-full flex items-center justify-center gap-2 py-4 rounded-xl bg-indigo-600 text-white font-bold text-lg hover:bg-indigo-700 hover:shadow-lg hover:shadow-indigo-200 transition-all disabled:opacity-50 disabled:cursor-not-allowed">
                   {placingOrder ? <Loader2 className="w-5 h-5 animate-spin" /> : <Check className="w-5 h-5" />}
                   {placingOrder ? 'Placing Order...' : `Place Order - ${formatMinorUnits(cartTotal, storeOrders[0]?.currency)}`}
                 </button>
 
-                <div className="flex items-center gap-2 text-xs text-gray-500">
+                <div className="flex items-center gap-2 text-xs text-slate-500">
                   <Shield className="w-4 h-4 text-emerald-400" /> Your payment information is secure. All transactions are verified manually.
                 </div>
               </div>
@@ -506,29 +504,29 @@ const CheckoutPage: React.FC = () => {
 
           {/* Order Summary */}
           <div className="lg:col-span-2">
-            <div className="sticky top-24 p-6 rounded-2xl bg-gray-900/80 border border-gray-800/50">
-              <h3 className="text-lg font-bold text-white mb-4">Order Summary</h3>
+            <div className="sticky top-24 p-6 rounded-2xl bg-white border border-slate-200 shadow-sm">
+              <h3 className="text-lg font-bold text-slate-900 mb-4">Order Summary</h3>
               <div className="space-y-4 mb-4 max-h-96 overflow-y-auto">
                 {storeOrders.map(storeOrder => (
-                  <div key={storeOrder.store_id} className="border-t border-gray-800 pt-3 first:border-t-0 first:pt-0">
-                    <p className="text-sm font-semibold text-white mb-2">{storeOrder.store_name}</p>
+                  <div key={storeOrder.store_id} className="border-t border-slate-200 pt-3 first:border-t-0 first:pt-0">
+                    <p className="text-sm font-semibold text-slate-900 mb-2">{storeOrder.store_name}</p>
                     {storeOrder.items.map((item, i) => (
-                      <div key={i} className="flex items-center justify-between text-xs text-gray-400 mb-1">
+                      <div key={i} className="flex items-center justify-between text-xs text-slate-600 mb-1">
                         <span>{item.product_name} x{item.quantity}</span>
                         <span>{formatMinorUnits(item.total, storeOrder.currency)}</span>
                       </div>
                     ))}
-                    <div className="flex justify-between text-sm font-semibold text-white mt-2">
+                    <div className="flex justify-between text-sm font-semibold text-slate-900 mt-2">
                       <span>Store Total:</span>
                       <span>{formatMinorUnits(storeOrder.total, storeOrder.currency)}</span>
                     </div>
                   </div>
                 ))}
               </div>
-              <div className="border-t border-gray-800 pt-4 space-y-2">
+              <div className="border-t border-slate-200 pt-4 space-y-2">
                 <div className="flex justify-between text-lg font-bold">
-                  <span className="text-white">Grand Total</span>
-                  <span className="text-purple-400">{formatMinorUnits(cartTotal, storeOrders[0]?.currency)}</span>
+                  <span className="text-slate-900">Grand Total</span>
+                  <span className="text-indigo-700">{formatMinorUnits(cartTotal, storeOrders[0]?.currency)}</span>
                 </div>
               </div>
 
@@ -538,7 +536,7 @@ const CheckoutPage: React.FC = () => {
                   <Truck className="w-4 h-4 text-emerald-400" />
                   <span className="text-xs font-semibold text-emerald-400">Free Delivery Nationwide</span>
                 </div>
-                <p className="text-[10px] text-gray-500">Lusaka: 1-2 days. Other provinces: 3-5 business days.</p>
+                <p className="text-[10px] text-slate-500">Lusaka: 1-2 days. Other provinces: 3-5 business days.</p>
               </div>
             </div>
           </div>

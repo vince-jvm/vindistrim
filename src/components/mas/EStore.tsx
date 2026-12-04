@@ -922,11 +922,11 @@ const EStore: React.FC = () => {
 
         <div className="mx-auto max-w-[1440px] space-y-7 px-4 py-5 sm:px-6 sm:py-7 lg:px-8">
           <section className="grid gap-5 lg:grid-cols-[minmax(0,1.8fr)_minmax(300px,0.9fr)]">
-            <div className="relative flex min-h-[220px] overflow-hidden rounded-2xl bg-gradient-to-br from-slate-950 via-indigo-950 to-indigo-800 p-6 text-white shadow-xl shadow-indigo-100 sm:min-h-[250px] sm:p-8">
+            <div className="relative flex min-h-[240px] overflow-hidden rounded-2xl bg-gradient-to-br from-slate-950 via-indigo-950 to-indigo-800 p-5 text-white shadow-xl shadow-indigo-100 sm:min-h-[250px] sm:p-8">
               <div className="absolute -right-12 -top-24 h-64 w-64 rounded-full border border-white/10" />
               <div className="absolute -right-2 -top-14 h-48 w-48 rounded-full border border-white/10" />
               <div className="relative z-10 flex w-full items-center">
-                <div className="max-w-[56%] sm:max-w-[52%]">
+                <div className="relative z-10 max-w-[62%] sm:max-w-[52%]">
                   <span className="inline-flex items-center gap-1.5 rounded-full border border-white/20 bg-white/10 px-2.5 py-1 text-[10px] font-semibold uppercase tracking-[0.16em] text-indigo-100">
                     <Sparkles className="h-3 w-3" /> Discover something new
                   </span>
@@ -938,7 +938,7 @@ const EStore: React.FC = () => {
                   </button>
                 </div>
                 {heroProduct?.images?.[0] ? (
-                  <div className="absolute bottom-3 right-2 flex h-[82%] w-[47%] items-center justify-center sm:right-6 sm:w-[42%]">
+                  <div className="absolute bottom-2 right-1 z-0 flex h-[68%] w-[32%] items-center justify-center sm:bottom-3 sm:right-6 sm:h-[82%] sm:w-[42%]">
                     <div className="absolute right-0 top-4 h-32 w-32 rounded-full bg-indigo-400/20 blur-2xl sm:h-48 sm:w-48" />
                     <img src={heroProduct.images[0]} alt={heroProduct.name} className="relative z-10 max-h-full max-w-full object-contain drop-shadow-2xl" />
                     {products.find(product => product.id !== heroProduct.id && product.images?.[0])?.images?.[0] && (
