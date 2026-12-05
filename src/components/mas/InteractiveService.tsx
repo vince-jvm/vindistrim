@@ -126,6 +126,7 @@ const InteractiveService: React.FC = () => {
   // DB rooms
   const [activeRooms, setActiveRooms] = useState<ServiceRoom[]>([]);
   const [loadingRooms, setLoadingRooms] = useState(true);
+  const [liveRoomIds, setLiveRoomIds] = useState<Set<string>>(new Set());
   const [dashboardTab, setDashboardTab] = useState<'chats' | 'rooms'>('rooms');
   const [dashboardSearch, setDashboardSearch] = useState('');
   const [selectedDashboardRoomId, setSelectedDashboardRoomId] = useState('');
@@ -462,6 +463,16 @@ const InteractiveService: React.FC = () => {
   const [savingPrayerId, setSavingPrayerId] = useState<string | null>(null);
 
   // ─── Fetch active rooms from DB ───────────────────────────────────────
+  const fetchLiveRoomIds = useCallback(async () => {
+    const { data, error } = await supabase.rpc('get_live_interactive_service_room_ids');
+    if (error) {
+      console.error('Could not refresh live room indicators:', error);
+      setLiveRoomIds(new Set());
+      return;
+    }
+    setLiveRoomIds(new Set((data || []).map((row) => row.room_id)));
+  }, []);
+
   const fetchActiveRooms = useCallback(async () => {
     setLoadingRooms(true);
     try {
@@ -477,9 +488,22 @@ const InteractiveService: React.FC = () => {
       if (error) console.error('Error fetching rooms:', error);
     } catch (err) { console.error(err); }
     setLoadingRooms(false);
-  }, []);
+    void fetchLiveRoomIds();
+  }, [fetchLiveRoomIds]);
 
   useEffect(() => { fetchActiveRooms(); }, [fetchActiveRooms]);
+
+  useEffect(() => {
+    const refreshVisibleLiveRooms = () => {
+      if (document.visibilityState === 'visible') void fetchLiveRoomIds();
+    };
+    const intervalId = window.setInterval(refreshVisibleLiveRooms, 20000);
+    document.addEventListener('visibilitychange', refreshVisibleLiveRooms);
+    return () => {
+      window.clearInterval(intervalId);
+      document.removeEventListener('visibilitychange', refreshVisibleLiveRooms);
+    };
+  }, [fetchLiveRoomIds]);
 
   useEffect(() => {
     setDashboardTab(isAuthenticated ? 'chats' : 'rooms');
@@ -3418,12 +3442,12 @@ const InteractiveService: React.FC = () => {
                       {(room.room_banner || room.event_poster)
                         ? <img src={getOptimizedImageUrl(room.room_banner || room.event_poster || '')} alt="" className="h-full w-full object-cover" />
                         : config.icon}
-                      {room.is_active && <span className="absolute bottom-0 right-0 h-3 w-3 rounded-full border-2 border-white bg-rose-600"><span className="absolute inset-0 animate-ping rounded-full bg-rose-400 opacity-75" /></span>}
+                      {liveRoomIds.has(room.id) && <span className="absolute bottom-0 right-0 h-3 w-3 rounded-full border-2 border-white bg-rose-600"><span className="absolute inset-0 animate-ping rounded-full bg-rose-400 opacity-75" /></span>}
                     </span>
                     <span className="min-w-0 flex-1">
                       <span className="flex items-center justify-between gap-2">
                         <span className="truncate text-sm font-semibold text-slate-900">{room.title}</span>
-                        {room.is_active ? <LiveRoomBadge className="shrink-0 px-2 py-0.5 text-[9px]" /> : <span className="shrink-0 text-[10px] text-slate-400">Room</span>}
+                        {liveRoomIds.has(room.id) ? <LiveRoomBadge className="shrink-0 px-2 py-0.5 text-[9px]" /> : <span className="shrink-0 text-[10px] text-slate-400">Room</span>}
                       </span>
                       <span className="mt-1 block truncate text-xs text-slate-500">{room.description || `${config.label} · ${room.host_name}`}</span>
                     </span>
@@ -3458,7 +3482,15 @@ const InteractiveService: React.FC = () => {
                 </button>
               </div>
               <div className="flex items-center gap-2 text-xs text-slate-600 sm:gap-3">
-                <span className="hidden items-center gap-1.5 sm:flex"><span className="relative flex h-2 w-2"><span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-rose-300 opacity-75" /><span className="relative h-2 w-2 rounded-full bg-rose-600" /></span> Live rooms ({activeRooms.filter((room) => room.is_active).length})</span>
+                {liveRoomIds.size > 0 && (
+                  <span className="hidden items-center gap-1.5 sm:flex">
+                    <span className="relative flex h-2 w-2">
+                      <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-rose-300 opacity-75" />
+                      <span className="relative h-2 w-2 rounded-full bg-rose-600" />
+                    </span>
+                    Live rooms ({liveRoomIds.size})
+                  </span>
+                )}
                 <button
                   type="button"
                   onClick={() => setShowJoinModal(true)}
@@ -3509,9 +3541,9 @@ const InteractiveService: React.FC = () => {
                             {(room.room_banner || room.event_poster)
                               ? <img src={getOptimizedImageUrl(room.room_banner || room.event_poster || '')} alt="" className="h-full w-full object-cover" />
                               : <div className={`flex h-full items-center justify-center bg-gradient-to-br ${config.gradient} text-white`}>{config.icon}</div>}
-                            {room.is_active
+                            {liveRoomIds.has(room.id)
                               ? <LiveRoomBadge className="absolute right-3 top-3 shadow-sm" />
-                              : <span className="absolute right-3 top-3 rounded-full bg-white/90 px-2.5 py-1 text-[10px] font-bold text-slate-700">PERMANENT</span>}
+                              : <span className="absolute right-3 top-3 rounded-full bg-white/90 px-2.5 py-1 text-[10px] font-bold text-slate-700">{room.is_permanent ? 'PERMANENT' : 'ROOM'}</span>}
                           </div>
                           <div className="p-4">
                             <div className="flex items-start justify-between gap-3">
@@ -3590,7 +3622,7 @@ const InteractiveService: React.FC = () => {
                       <h3 className="truncate text-xs font-bold text-slate-900">{room.title}</h3>
                       <p className="mt-1 text-[11px] text-slate-500">{room.participant_count} members</p>
                       <div className="mt-2 flex items-center justify-between gap-2">
-                        {room.is_active ? <LiveRoomBadge className="px-2 py-0.5 text-[9px]" /> : <span className="text-[10px] font-semibold text-slate-400">{config.label}</span>}
+                        {liveRoomIds.has(room.id) ? <LiveRoomBadge className="px-2 py-0.5 text-[9px]" /> : <span className="text-[10px] font-semibold text-slate-400">{config.label}</span>}
                         <button
                           type="button"
                           onClick={() => { setSelectedDashboardRoomId(room.id); handleJoinActiveRoom(room, isMyRoom); }}
