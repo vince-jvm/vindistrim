@@ -4,6 +4,7 @@ import { useAppContext } from '@/contexts/AppContext';
 import { supabase } from '@/lib/supabase';
 import { isNativeMobileApp, registerMobilePushToken } from '@/lib/mobile-push';
 import DirectMessages from '@/components/mas/DirectMessages';
+import DirectCalls from '@/components/mas/DirectCalls';
 import ServiceChat from '@/components/mas/ServiceChat';
 import ParticipantTile from '@/components/mas/ParticipantTile';
 import {
@@ -128,6 +129,7 @@ const InteractiveService: React.FC = () => {
   const [loadingRooms, setLoadingRooms] = useState(true);
   const [liveRoomIds, setLiveRoomIds] = useState<Set<string>>(new Set());
   const [dashboardTab, setDashboardTab] = useState<'chats' | 'rooms'>('rooms');
+  const [mobileUtilityTab, setMobileUtilityTab] = useState<'calls' | null>(null);
   const [dashboardSearch, setDashboardSearch] = useState('');
   const [selectedDashboardRoomId, setSelectedDashboardRoomId] = useState('');
   const [subscribedRoomIds, setSubscribedRoomIds] = useState<Set<string>>(new Set());
@@ -3336,6 +3338,7 @@ const InteractiveService: React.FC = () => {
       setShowAuthModal(true);
       return;
     }
+    setMobileUtilityTab(null);
     setDashboardTab(tab);
   };
   const handleMobileNavigation = (destination: 'chats' | 'rooms' | 'calls' | 'profile') => {
@@ -3347,8 +3350,14 @@ const InteractiveService: React.FC = () => {
       setShowAuthModal(true);
       return;
     }
-    setCurrentView(destination === 'calls' ? 'live-streams' : 'account-settings');
+    if (destination === 'calls') {
+      setMobileUtilityTab('calls');
+      return;
+    }
+    setMobileUtilityTab(null);
+    setCurrentView('account-settings');
   };
+  const callsPageOpen = isMobileApp && mobileUtilityTab === 'calls';
 
   return (
     <div className="h-dvh overflow-hidden bg-slate-100 pt-16">
@@ -3462,7 +3471,16 @@ const InteractiveService: React.FC = () => {
 
           <main className="flex min-h-0 min-w-0 flex-col bg-slate-50">
             <header className="flex min-h-[68px] items-center justify-between gap-3 border-b border-slate-200 bg-white px-4 sm:px-6">
-              <div className="flex items-center gap-1 rounded-full bg-slate-100 p-1">
+              {callsPageOpen ? (
+                <div className="flex min-w-0 items-center gap-3">
+                  <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-blue-50 text-blue-700"><PhoneCall className="h-4 w-4" /></span>
+                  <div>
+                    <h1 className="text-sm font-bold text-slate-900">Calls</h1>
+                    <p className="text-xs text-slate-500">Private calls and requests</p>
+                  </div>
+                </div>
+              ) : (
+                <div className="flex items-center gap-1 rounded-full bg-slate-100 p-1">
                 <button
                   type="button"
                   onClick={() => handleDashboardTabChange('chats')}
@@ -3481,7 +3499,8 @@ const InteractiveService: React.FC = () => {
                   <Users className="h-4 w-4" /> Rooms
                 </button>
               </div>
-              <div className="flex items-center gap-2 text-xs text-slate-600 sm:gap-3">
+              )}
+              {!callsPageOpen && <div className="flex items-center gap-2 text-xs text-slate-600 sm:gap-3">
                 {liveRoomIds.size > 0 && (
                   <span className="hidden items-center gap-1.5 sm:flex">
                     <span className="relative flex h-2 w-2">
@@ -3498,10 +3517,10 @@ const InteractiveService: React.FC = () => {
                 >
                   Join via link
                 </button>
-              </div>
+              </div>}
             </header>
 
-            {dashboardTab === 'chats' ? (
+            {!callsPageOpen && (dashboardTab === 'chats' ? (
               <DirectMessages />
             ) : (
               <div className="min-h-0 flex-1 overflow-y-auto p-4 sm:p-6">
@@ -3592,7 +3611,10 @@ const InteractiveService: React.FC = () => {
                   </div>
                 )}
               </div>
-            )}
+            ))}
+            <div className={`${callsPageOpen ? 'flex' : 'hidden'} min-h-0 flex-1`}>
+              <DirectCalls isOpen={callsPageOpen} />
+            </div>
           </main>
 
           <aside className="hidden min-h-0 flex-col border-l border-slate-200 bg-white xl:flex">
@@ -3655,7 +3677,9 @@ const InteractiveService: React.FC = () => {
               { id: 'calls', label: 'Calls', icon: Phone },
               { id: 'profile', label: 'Profile', icon: UserRound },
             ] as const).map(({ id, label, icon: Icon }) => {
-              const active = (id === 'chats' && dashboardTab === 'chats') || (id === 'rooms' && dashboardTab === 'rooms');
+              const active = (id === 'chats' && dashboardTab === 'chats' && !callsPageOpen)
+                || (id === 'rooms' && dashboardTab === 'rooms' && !callsPageOpen)
+                || (id === 'calls' && callsPageOpen);
               return (
                 <button
                   key={id}

@@ -439,3 +439,6 @@ verify_jwt = false
 
 [functions.music-maker]
 verify_jwt = false
+
+[functions.direct-call-token]
+verify_jwt = true
