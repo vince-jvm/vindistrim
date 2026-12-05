@@ -2,6 +2,10 @@ import { Capacitor, type PluginListenerHandle } from '@capacitor/core';
 import { PushNotifications } from '@capacitor/push-notifications';
 import { supabase } from './supabase';
 
+const registeredUsers = new Set<string>();
+const registrationPromises = new Map<string, Promise<void>>();
+let callChannelCreated = false;
+
 export function isNativeMobileApp(): boolean {
   const platform = Capacitor.getPlatform();
   return Capacitor.isNativePlatform() && (platform === 'android' || platform === 'ios');
@@ -11,6 +15,31 @@ export async function registerMobilePushToken(userId: string): Promise<void> {
   if (!isNativeMobileApp()) {
     throw new Error('Room notifications are available in the VindiStream mobile app.');
   }
+  if (registeredUsers.has(userId)) return;
+  const pendingRegistration = registrationPromises.get(userId);
+  if (pendingRegistration) return pendingRegistration;
+
+  const registration = registerMobilePushTokenForUser(userId);
+  registrationPromises.set(userId, registration);
+  try {
+    await registration;
+  } finally {
+    registrationPromises.delete(userId);
+  }
+}
+
+async function registerMobilePushTokenForUser(userId: string): Promise<void> {
+  if (Capacitor.getPlatform() === 'android' && !callChannelCreated) {
+    await PushNotifications.createChannel({
+      id: 'vindi_calls',
+      name: 'Calls',
+      description: 'Incoming private voice and video calls',
+      importance: 5,
+      visibility: 1,
+      vibration: true,
+    });
+    callChannelCreated = true;
+  }
 
   const currentPermission = await PushNotifications.checkPermissions();
   const permission = currentPermission.receive === 'granted'
@@ -18,7 +47,7 @@ export async function registerMobilePushToken(userId: string): Promise<void> {
     : await PushNotifications.requestPermissions();
 
   if (permission.receive !== 'granted') {
-    throw new Error('Allow notifications in your device settings to subscribe to room alerts.');
+    throw new Error('Allow notifications in your device settings to receive chat, call, and room alerts.');
   }
 
   const token = await new Promise<string>((resolve, reject) => {
@@ -60,4 +89,5 @@ export async function registerMobilePushToken(userId: string): Promise<void> {
   }, { onConflict: 'token' });
 
   if (error) throw error;
+  registeredUsers.add(userId);
 }

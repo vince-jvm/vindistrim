@@ -194,6 +194,7 @@ async function sendAndroidPush(
   let firstFailure: DeliveryError | null = null;
   const roomCode = typeof event.metadata?.room_code === "string" ? event.metadata.room_code : "";
   const roomTab = typeof event.metadata?.tab === "string" ? event.metadata.tab : "";
+  const isIncomingCall = event.event_type === "CHAT_ROOM_INCOMING_CALL";
   for (let index = 0; index < tokens.length; index += 25) {
     const batch = tokens.slice(index, index + 25);
     const batchResults = await Promise.all(batch.map(async (token) => {
@@ -208,7 +209,12 @@ async function sendAndroidPush(
             ...(roomCode ? { roomCode } : {}),
             ...(roomTab ? { tab: roomTab } : {}),
           },
-          android: { priority: "HIGH" },
+          android: {
+            priority: "HIGH",
+            ...(isIncomingCall
+              ? { notification: { channel_id: "vindi_calls", sound: "default" } }
+              : {}),
+          },
           apns: { payload: { aps: { sound: "default" } } },
         });
       } catch (error) {

@@ -6,6 +6,7 @@ import { useLocation, useNavigate } from 'react-router-dom';
 import { useAuth } from '@/contexts/AuthContext';
 import { toast } from '@/components/ui/use-toast';
 import { supabase } from '@/lib/supabase';
+import { isNativeMobileApp, registerMobilePushToken } from '@/lib/mobile-push';
 import {
   DIRECT_MESSAGE_MEDIA_BUCKET,
   DIRECT_MESSAGE_MEDIA_MAX_BYTES,
@@ -276,12 +277,49 @@ const DirectMessages: React.FC = () => {
   const [loadingPeople, setLoadingPeople] = useState(false);
   const [sending, setSending] = useState(false);
   const [mobileShowingConversation, setMobileShowingConversation] = useState(false);
+  const [typingUser, setTypingUser] = useState<string | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [peopleError, setPeopleError] = useState<string | null>(null);
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const typingChannelRef = useRef<ReturnType<typeof supabase.channel> | null>(null);
+  const typingTimeoutRef = useRef<number | null>(null);
+  const typingIdleTimeoutRef = useRef<number | null>(null);
+  const lastTypingSentAtRef = useRef(0);
 
   const activeConversation = conversations.find((conversation) => conversation.id === activeConversationId) || null;
+
+  const sendTypingStatus = useCallback((isTyping: boolean) => {
+    if (!user?.id || !typingChannelRef.current) return;
+    void typingChannelRef.current.send({
+      type: 'broadcast',
+      event: 'typing',
+      payload: { userId: user.id, isTyping },
+    }).then((status) => {
+      if (status === 'error') console.error('Could not send direct-message typing status.');
+    }).catch((error: unknown) => {
+      console.error('Could not send direct-message typing status:', error);
+    });
+  }, [user?.id]);
+
+  const handleMessageInputChange = (value: string) => {
+    setMessageInput(value);
+    if (typingIdleTimeoutRef.current !== null) window.clearTimeout(typingIdleTimeoutRef.current);
+    if (!value.trim()) {
+      lastTypingSentAtRef.current = 0;
+      sendTypingStatus(false);
+      return;
+    }
+
+    if (Date.now() - lastTypingSentAtRef.current > 1500) {
+      lastTypingSentAtRef.current = Date.now();
+      sendTypingStatus(true);
+    }
+    typingIdleTimeoutRef.current = window.setTimeout(() => {
+      lastTypingSentAtRef.current = 0;
+      sendTypingStatus(false);
+    }, 1800);
+  };
 
   const loadConversations = useCallback(async () => {
     if (!user?.id) {
@@ -407,6 +445,17 @@ const DirectMessages: React.FC = () => {
   }, [cleanupExpiredMedia, user?.id]);
 
   useEffect(() => {
+    if (!user?.id || !isNativeMobileApp()) return;
+    void registerMobilePushToken(user.id).catch((error: unknown) => {
+      console.error('Could not enable chat notifications:', error);
+      toast({
+        title: 'Chat notifications unavailable',
+        description: error instanceof Error ? error.message : 'Allow notifications in your device settings.',
+      });
+    });
+  }, [user?.id]);
+
+  useEffect(() => {
     if (!user?.id) return;
     const channel = supabase
       .channel(`direct-conversations:${user.id}`)
@@ -430,6 +479,7 @@ const DirectMessages: React.FC = () => {
   useEffect(() => {
     if (!activeConversationId || !user?.id) {
       setMessages([]);
+      setTypingUser(null);
       return;
     }
 
@@ -466,7 +516,18 @@ const DirectMessages: React.FC = () => {
   useEffect(() => {
     if (!activeConversationId || !user?.id) return;
     const channel = supabase
-      .channel(`direct-messages:${activeConversationId}`)
+      .channel(`direct-messages:${activeConversationId}`, { config: { private: true, broadcast: { self: false } } })
+      .on('broadcast', { event: 'typing' }, ({ payload }) => {
+        const typingPayload = payload as { userId?: string; isTyping?: boolean };
+        if (typingPayload.userId === user.id) return;
+        if (typingTimeoutRef.current !== null) window.clearTimeout(typingTimeoutRef.current);
+        if (!typingPayload.isTyping) {
+          setTypingUser(null);
+          return;
+        }
+        setTypingUser(activeConversation?.other_user.name || 'VindiStream member');
+        typingTimeoutRef.current = window.setTimeout(() => setTypingUser(null), 3000);
+      })
       .on('postgres_changes', {
         event: 'INSERT',
         schema: 'public',
@@ -477,7 +538,13 @@ const DirectMessages: React.FC = () => {
         setMessages((current) => current.some((message) => message.id === incoming.id)
           ? current
           : [...current, incoming]);
-        if (incoming.sender_id !== user.id) void markConversationRead(activeConversationId);
+        if (incoming.sender_id !== user.id) {
+          void markConversationRead(activeConversationId);
+          toast({
+            title: `New message from ${activeConversation?.other_user.name || 'VindiStream member'}`,
+            description: 'They sent you a private message.',
+          });
+        }
         void loadConversations();
       })
       .on('postgres_changes', {
@@ -489,10 +556,19 @@ const DirectMessages: React.FC = () => {
         const updated = payload.new as DirectMessageRow;
         setMessages((current) => current.map((message) => message.id === updated.id ? updated : message));
       })
-      .subscribe();
+      .subscribe((status) => {
+        if (status === 'SUBSCRIBED') typingChannelRef.current = channel;
+      });
 
-    return () => { void supabase.removeChannel(channel); };
-  }, [activeConversationId, loadConversations, markConversationRead, user?.id]);
+    return () => {
+      sendTypingStatus(false);
+      if (typingChannelRef.current === channel) typingChannelRef.current = null;
+      if (typingTimeoutRef.current !== null) window.clearTimeout(typingTimeoutRef.current);
+      if (typingIdleTimeoutRef.current !== null) window.clearTimeout(typingIdleTimeoutRef.current);
+      setTypingUser(null);
+      void supabase.removeChannel(channel);
+    };
+  }, [activeConversation?.other_user.name, activeConversationId, loadConversations, markConversationRead, sendTypingStatus, user?.id]);
 
   useEffect(() => {
     if (activeList !== 'people' || !user?.id || peopleSearch.trim().length < 2) {
@@ -648,7 +724,7 @@ const DirectMessages: React.FC = () => {
         .single();
       if (error) throw error;
       setMessages((current) => current.some((message) => message.id === data.id) ? current : [...current, data as DirectMessageRow]);
-      setMessageInput('');
+      handleMessageInputChange('');
       await loadConversations();
     } catch (error) {
       console.error('Could not send direct message:', error);
@@ -833,6 +909,7 @@ const DirectMessages: React.FC = () => {
                 key={conversation.id}
                 type="button"
                 onClick={() => {
+                  sendTypingStatus(false);
                   setActiveConversationId(conversation.id);
                   setMobileShowingConversation(true);
                 }}
@@ -904,7 +981,9 @@ const DirectMessages: React.FC = () => {
               <PersonAvatar person={activeConversation.other_user} className="h-10 w-10 text-xs" />
               <div className="min-w-0">
                 <h2 className="truncate text-sm font-bold text-slate-900">{activeConversation.other_user.name || 'VindiStream member'}</h2>
-                <p className="text-xs text-slate-500">Images, short videos, and files · relay expires after 24 hours</p>
+                <p className="text-xs text-slate-500">
+                  {typingUser ? `${typingUser} is typing…` : 'Images, short videos, and files · relay expires after 24 hours'}
+                </p>
               </div>
             </header>
 
@@ -935,7 +1014,9 @@ const DirectMessages: React.FC = () => {
                           )}
                           <div className={`mt-1 flex items-center justify-end gap-1 text-[10px] ${isOwnMessage ? 'text-blue-100' : 'text-slate-400'}`}>
                             <span>{formatMessageTime(message.created_at)}</span>
-                            {isOwnMessage && (message.read_at ? <CheckCheck className="h-3.5 w-3.5" /> : <Check className="h-3.5 w-3.5" />)}
+                            {isOwnMessage && (message.read_at
+                              ? <CheckCheck className="h-3.5 w-3.5" aria-label="Message read" title="Read" />
+                              : <Check className="h-3.5 w-3.5" aria-label="Message sent" title="Sent" />)}
                           </div>
                         </div>
                       </div>
@@ -967,7 +1048,7 @@ const DirectMessages: React.FC = () => {
                 </button>
                 <input
                   value={messageInput}
-                  onChange={(event) => setMessageInput(event.target.value.slice(0, 2000))}
+                  onChange={(event) => handleMessageInputChange(event.target.value.slice(0, 2000))}
                   placeholder="Type a message..."
                   aria-label="Type a direct message"
                   maxLength={2000}

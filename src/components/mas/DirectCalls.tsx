@@ -8,6 +8,8 @@ import { RemoteParticipant, RemoteTrack, RemoteTrackPublication, Room, RoomEvent
 import { useAuth } from '@/contexts/AuthContext';
 import { toast } from '@/components/ui/use-toast';
 import { supabase } from '@/lib/supabase';
+import { startCallRingtone } from '@/lib/call-ringtone';
+import { isNativeMobileApp, registerMobilePushToken } from '@/lib/mobile-push';
 
 interface CallUser {
   id: string;
@@ -120,6 +122,17 @@ const DirectCalls: React.FC<{ isOpen: boolean }> = ({ isOpen }) => {
   const joiningCallIdRef = useRef<string | null>(null);
   const failedJoinCallIdRef = useRef<string | null>(null);
 
+  useEffect(() => {
+    if (!isOpen || !user?.id || !isNativeMobileApp()) return;
+    void registerMobilePushToken(user.id).catch((error: unknown) => {
+      console.error('Could not enable call notifications:', error);
+      toast({
+        title: 'Call notifications unavailable',
+        description: error instanceof Error ? error.message : 'Allow notifications in your device settings.',
+      });
+    });
+  }, [isOpen, user?.id]);
+
   const loadCalls = useCallback(async () => {
     if (!user?.id) {
       setCalls([]);
@@ -226,6 +239,27 @@ const DirectCalls: React.FC<{ isOpen: boolean }> = ({ isOpen }) => {
     () => calls.filter((call) => call.status === 'ringing' && call.initiated_by === user?.id),
     [calls, user?.id],
   );
+  const ringingCallId = incomingCalls[0]?.id;
+
+  useEffect(() => {
+    if (!ringingCallId) return;
+    let disposed = false;
+    let stopRingtone = () => {};
+    if (typeof navigator.vibrate === 'function') navigator.vibrate([600, 300, 600, 1500]);
+
+    void startCallRingtone().then((stop) => {
+      if (disposed) stop();
+      else stopRingtone = stop;
+    }).catch((error: unknown) => {
+      console.error('Could not play the incoming-call ringtone:', error);
+    });
+
+    return () => {
+      disposed = true;
+      stopRingtone();
+      if (typeof navigator.vibrate === 'function') navigator.vibrate(0);
+    };
+  }, [ringingCallId]);
 
   const disconnect = useCallback(async () => {
     const room = roomRef.current;

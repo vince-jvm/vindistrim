@@ -512,6 +512,16 @@ const InteractiveService: React.FC = () => {
   }, [isAuthenticated]);
 
   useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    if (params.get('tab') === 'calls') {
+      setDashboardTab('chats');
+      setMobileUtilityTab('calls');
+    } else if (params.get('tab') === 'chats') {
+      setDashboardTab('chats');
+    }
+  }, []);
+
+  useEffect(() => {
     setSubscribedRoomIds(new Set());
     if (!user?.id) {
       return;

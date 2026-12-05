@@ -52,9 +52,17 @@ function getSafeNotificationUrl(value: unknown): string | null {
   if (view === 'interactive-service') {
     const roomCode = url.searchParams.get('room');
     const tab = url.searchParams.get('tab');
-    return roomCode && /^[a-z0-9-]+$/i.test(roomCode)
-      ? `/join/${encodeURIComponent(roomCode)}${tab === 'chat' || tab === 'prayers' ? `?tab=${tab}` : ''}`
-      : null;
+    if (roomCode && /^[a-z0-9-]+$/i.test(roomCode)) {
+      return `/join/${encodeURIComponent(roomCode)}${tab === 'chat' || tab === 'prayers' ? `?tab=${tab}` : ''}`;
+    }
+    if (tab === 'calls') return '/?view=interactive-service&tab=calls';
+    if (tab === 'chats') {
+      const directMessageUserId = url.searchParams.get('dm');
+      return directMessageUserId && /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(directMessageUserId)
+        ? `/?view=interactive-service&tab=chats&dm=${encodeURIComponent(directMessageUserId)}`
+        : '/?view=interactive-service&tab=chats';
+    }
+    return null;
   }
   if (view === 'estore') {
     const product = url.searchParams.get('product');
