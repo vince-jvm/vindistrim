@@ -34,6 +34,19 @@ function formatCallTime(value: string): string {
   return new Date(value).toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
 }
 
+function getErrorMessage(error: unknown, fallback: string): string {
+  if (error instanceof Error) return error.message;
+  if (
+    typeof error === 'object'
+    && error !== null
+    && 'message' in error
+    && typeof error.message === 'string'
+  ) {
+    return error.message;
+  }
+  return fallback;
+}
+
 function callStatusLabel(call: DirectCall, userId: string): string {
   if (call.status === 'ringing') return call.callee_id === userId ? 'Incoming request' : 'Request sent';
   if (call.status === 'active') return 'Connecting';
@@ -352,16 +365,22 @@ const DirectCalls: React.FC<{ isOpen: boolean }> = ({ isOpen }) => {
         p_call_type: callType,
       });
       if (error) throw error;
+      if (!data) throw new Error('The call request was not created. Please try again.');
       toast({
         title: 'Call request sent',
         description: `Waiting for ${person.name || 'the user'} to approve your ${callType} call.`,
       });
       setSearch('');
       await loadCalls();
-      if (!data) throw new Error('The call request was not created.');
     } catch (error) {
       console.error('Could not send direct call request:', error);
-      setCallError(error instanceof Error ? error.message : 'Could not send the call request.');
+      const message = getErrorMessage(error, 'Could not send the call request.');
+      setCallError(message);
+      toast({
+        title: 'Call request failed',
+        description: message,
+        variant: 'destructive',
+      });
     } finally {
       setPendingUserId(null);
     }
