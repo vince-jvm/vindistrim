@@ -12,6 +12,13 @@ const AuthModal: React.FC = () => {
   const { branding } = useBrandingSettings();
   const location = useLocation();
   const navigate = useNavigate();
+  const searchParams = new URLSearchParams(location.search);
+  const invitedUserId = searchParams.get('dm')
+    || (searchParams.get('invite') === 'direct-message' ? searchParams.get('from') : null);
+  const chatRoomDestination = invitedUserId
+    && /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(invitedUserId)
+    ? `/chat-room?dm=${encodeURIComponent(invitedUserId)}`
+    : '/chat-room';
 
   const [isLogin, setIsLogin] = useState(true);
   const [email, setEmail] = useState('');
@@ -42,11 +49,11 @@ const AuthModal: React.FC = () => {
 
     const redirectTimeout = window.setTimeout(() => {
       setShowRegistrationSuccess(false);
-      navigate('/chat-room');
+      navigate(chatRoomDestination);
     }, 30_000);
 
     return () => window.clearTimeout(redirectTimeout);
-  }, [showRegistrationSuccess, navigate]);
+  }, [chatRoomDestination, showRegistrationSuccess, navigate]);
 
   useEffect(() => {
     if (cooldownSeconds <= 0) return;
@@ -130,7 +137,7 @@ const AuthModal: React.FC = () => {
         applyRateLimitCountdown(error);
       } else {
         if (currentView !== 'checkout') {
-          navigate('/chat-room');
+          navigate(chatRoomDestination);
         }
         toast({
           title: 'Welcome back!',
@@ -325,7 +332,7 @@ const AuthModal: React.FC = () => {
             <button
               onClick={() => {
                 setShowRegistrationSuccess(false);
-                navigate('/chat-room');
+                navigate(chatRoomDestination);
               }}
               aria-label="Go to live chat room"
               className="absolute right-4 top-4 rounded-lg p-1.5 text-gray-500 transition-colors hover:bg-gray-800 hover:text-white"

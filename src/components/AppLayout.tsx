@@ -59,8 +59,8 @@ import { useBrandingSettings } from '@/lib/branding';
 import NetworkStatusIndicator from '@/components/mas/NetworkStatusIndicator';
 
 const AppLayout: React.FC = () => {
-  const { currentView, setCurrentView, setShowAuthModal, setActiveStreamId, setActiveClipId } = useAppContext();
-  const { profile, user, isAuthenticated, isLoading } = useAuth();
+  const { currentView, setCurrentView, setActiveStreamId, setActiveClipId } = useAppContext();
+  const { profile, user } = useAuth();
   const { branding } = useBrandingSettings();
   const location = useLocation();
   const navigate = useNavigate();
@@ -89,12 +89,6 @@ const AppLayout: React.FC = () => {
       setCurrentView('clips');
     }
   }, [location.pathname, location.search, setActiveClipId, setActiveStreamId, setCurrentView]);
-
-  useEffect(() => {
-    if (currentView === 'interactive-service' && !isLoading && !isAuthenticated) {
-      setShowAuthModal(true);
-    }
-  }, [currentView, isAuthenticated, isLoading, setShowAuthModal]);
 
   useEffect(() => {
     if (currentView === 'vindi-edu' && !location.pathname.startsWith('/vindi-edu')) {
@@ -152,11 +146,7 @@ const AppLayout: React.FC = () => {
       case 'tithes':
         return <TithesOfferings />;
       case 'interactive-service':
-        return (
-          <ProtectedRoute featureName="Live Chat Rooms">
-            <InteractiveService />
-          </ProtectedRoute>
-        );
+        return <InteractiveService />;
       case 'prayer-requests':
         return <PrayerRequests />;
       case 'sermon-notes':

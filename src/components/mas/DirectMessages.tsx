@@ -1,10 +1,19 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  Check, CheckCheck, Loader2, MessageSquare, Plus, Search, Send, UserRound,
+  Check, CheckCheck, Download, ImagePlus, Link2, Loader2, MessageSquare, Plus, Search, Send, UserRound,
 } from 'lucide-react';
+import { useLocation, useNavigate } from 'react-router-dom';
 import { useAuth } from '@/contexts/AuthContext';
 import { toast } from '@/components/ui/use-toast';
 import { supabase } from '@/lib/supabase';
+import {
+  DIRECT_MESSAGE_MEDIA_BUCKET,
+  DIRECT_MESSAGE_MEDIA_MAX_BYTES,
+  DIRECT_MESSAGE_MEDIA_TTL_MS,
+  DIRECT_MESSAGE_VIDEO_MAX_SECONDS,
+  getDirectMessageMedia,
+  saveDirectMessageMedia,
+} from '@/lib/directMessageMedia';
 
 interface DirectMessageUser {
   id: string;
@@ -33,6 +42,11 @@ interface DirectMessageRow {
   body: string;
   read_at: string | null;
   created_at: string;
+  attachment_path?: string | null;
+  attachment_name?: string | null;
+  attachment_mime?: string | null;
+  attachment_size?: number | null;
+  expires_at?: string | null;
 }
 
 function formatMessageTime(value: string): string {
@@ -51,8 +65,166 @@ const PersonAvatar: React.FC<{ person: DirectMessageUser; className?: string }> 
   </div>
 );
 
+const DirectMessageAttachment: React.FC<{
+  message: DirectMessageRow;
+  userId: string;
+}> = ({ message, userId }) => {
+  const containerRef = useRef<HTMLDivElement>(null);
+  const [objectUrl, setObjectUrl] = useState<string | null>(null);
+  const [status, setStatus] = useState<'loading' | 'ready' | 'expired' | 'error'>('loading');
+  const [localWarning, setLocalWarning] = useState(false);
+  const [shouldLoad, setShouldLoad] = useState(false);
+
+  useEffect(() => {
+    const node = containerRef.current;
+    if (!node || typeof IntersectionObserver === 'undefined') {
+      setShouldLoad(true);
+      return;
+    }
+    const observer = new IntersectionObserver(([entry]) => {
+      if (entry.isIntersecting) {
+        setShouldLoad(true);
+        observer.disconnect();
+      }
+    }, { rootMargin: '150px' });
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, []);
+
+  useEffect(() => {
+    if (!shouldLoad) return;
+    let active = true;
+    let localUrl: string | null = null;
+    const loadAttachment = async () => {
+      try {
+        const cached = await getDirectMessageMedia(userId, message.id);
+        if (cached) {
+          if (!active) return;
+          localUrl = URL.createObjectURL(cached.blob);
+          setObjectUrl(localUrl);
+          setStatus('ready');
+          return;
+        }
+      } catch (error) {
+        console.error('Could not read the local direct-message attachment:', error);
+        if (active) setLocalWarning(true);
+      }
+
+      const expiresAt = message.expires_at
+        ? Date.parse(message.expires_at)
+        : Date.parse(message.created_at) + DIRECT_MESSAGE_MEDIA_TTL_MS;
+      if (Number.isFinite(expiresAt) && expiresAt <= Date.now()) {
+        if (active) setStatus('expired');
+        return;
+      }
+      if (!message.attachment_path) {
+        if (active) setStatus('error');
+        return;
+      }
+
+      const { data: signedUrl, error: signedUrlError } = await supabase.storage
+        .from(DIRECT_MESSAGE_MEDIA_BUCKET)
+        .createSignedUrl(message.attachment_path, 60);
+      if (signedUrlError) throw signedUrlError;
+      const response = await fetch(signedUrl.signedUrl);
+      if (!response.ok) throw new Error('Could not download this attachment.');
+      const blob = await response.blob();
+      if (!active) return;
+      let savedLocally = true;
+      try {
+        await saveDirectMessageMedia(userId, message.id, blob, message.attachment_name || 'attachment');
+      } catch (error) {
+        savedLocally = false;
+        console.error('Could not cache the direct-message attachment locally:', error);
+        if (active) setLocalWarning(true);
+      }
+      if (!active) return;
+      localUrl = URL.createObjectURL(blob);
+      if (savedLocally) setLocalWarning(false);
+      setObjectUrl(localUrl);
+      setStatus('ready');
+    };
+
+    void loadAttachment().catch((error: unknown) => {
+      console.error('Could not load direct-message attachment:', error);
+      if (active) setStatus('error');
+    });
+
+    return () => {
+      active = false;
+      if (localUrl) URL.revokeObjectURL(localUrl);
+    };
+  }, [message.attachment_name, message.attachment_path, message.created_at, message.expires_at, message.id, shouldLoad, userId]);
+
+  if (!shouldLoad) {
+    return <div ref={containerRef} className="mt-2 flex min-h-16 items-center gap-2 text-xs opacity-70">Attachment will load when visible.</div>;
+  }
+  if (status === 'expired') {
+    return <div ref={containerRef} className="mt-2 text-xs opacity-80">Attachment relay expired; no local copy is saved on this device.</div>;
+  }
+  if (status === 'error') {
+    return <div ref={containerRef} role="alert" className="mt-2 text-xs opacity-80">This attachment could not be loaded.</div>;
+  }
+  if (!objectUrl || status === 'loading') {
+    return <div ref={containerRef} className="mt-2 flex items-center gap-2 text-xs opacity-80"><Loader2 className="h-4 w-4 animate-spin" /> Loading attachment…</div>;
+  }
+
+  const filename = message.attachment_name || 'attachment';
+  return (
+    <div ref={containerRef} className="mt-2">
+      {message.attachment_mime?.startsWith('video/') ? (
+        <video src={objectUrl} controls preload="metadata" className="max-h-64 max-w-full rounded-lg" aria-label={filename} />
+      ) : (
+        <img src={objectUrl} alt={filename} loading="lazy" className="max-h-64 max-w-full rounded-lg object-contain" />
+      )}
+      <div className="mt-1 flex items-center justify-between gap-3 text-[10px] opacity-80">
+        <span className="truncate">{filename}{localWarning ? ' · not saved locally' : ' · saved on this device'}</span>
+        <a href={objectUrl} download={filename} className="flex shrink-0 items-center gap-1 hover:underline">
+          <Download className="h-3 w-3" /> Save
+        </a>
+      </div>
+    </div>
+  );
+};
+
+function getAllowedMediaExtension(mimeType: string): string | null {
+  const extensions: Record<string, string> = {
+    'image/jpeg': 'jpg',
+    'image/png': 'png',
+    'image/webp': 'webp',
+    'image/gif': 'gif',
+    'video/mp4': 'mp4',
+    'video/webm': 'webm',
+    'video/quicktime': 'mov',
+  };
+  return extensions[mimeType] || null;
+}
+
+function getVideoDuration(file: File): Promise<number> {
+  return new Promise((resolve, reject) => {
+    const objectUrl = URL.createObjectURL(file);
+    const video = document.createElement('video');
+    video.preload = 'metadata';
+    video.onloadedmetadata = () => {
+      URL.revokeObjectURL(objectUrl);
+      if (!Number.isFinite(video.duration)) {
+        reject(new Error('Could not read the video duration.'));
+        return;
+      }
+      resolve(video.duration);
+    };
+    video.onerror = () => {
+      URL.revokeObjectURL(objectUrl);
+      reject(new Error('Could not read this video file.'));
+    };
+    video.src = objectUrl;
+  });
+}
+
 const DirectMessages: React.FC = () => {
   const { user } = useAuth();
+  const location = useLocation();
+  const navigate = useNavigate();
   const [conversations, setConversations] = useState<DirectConversation[]>([]);
   const [activeConversationId, setActiveConversationId] = useState<string | null>(null);
   const [messages, setMessages] = useState<DirectMessageRow[]>([]);
@@ -68,6 +240,7 @@ const DirectMessages: React.FC = () => {
   const [loadError, setLoadError] = useState<string | null>(null);
   const [peopleError, setPeopleError] = useState<string | null>(null);
   const messagesEndRef = useRef<HTMLDivElement>(null);
+  const fileInputRef = useRef<HTMLInputElement>(null);
 
   const activeConversation = conversations.find((conversation) => conversation.id === activeConversationId) || null;
 
@@ -134,6 +307,25 @@ const DirectMessages: React.FC = () => {
     }
   }, [user?.id]);
 
+  const cleanupExpiredMedia = useCallback(async () => {
+    const { data, error } = await supabase
+      .from('direct_messages')
+      .select('attachment_path')
+      .not('attachment_path', 'is', null)
+      .lte('expires_at', new Date().toISOString())
+      .limit(500);
+    if (error) throw error;
+
+    const paths = [...new Set((data || [])
+      .flatMap((message) => message.attachment_path ? [message.attachment_path] : []))];
+    for (let offset = 0; offset < paths.length; offset += 100) {
+      const { error: removeError } = await supabase.storage
+        .from(DIRECT_MESSAGE_MEDIA_BUCKET)
+        .remove(paths.slice(offset, offset + 100));
+      if (removeError) throw removeError;
+    }
+  }, []);
+
   const markConversationRead = useCallback(async (conversationId: string) => {
     if (!user?.id) return;
     const readAt = new Date().toISOString();
@@ -170,6 +362,13 @@ const DirectMessages: React.FC = () => {
 
   useEffect(() => {
     if (!user?.id) return;
+    void cleanupExpiredMedia().catch((error: unknown) => {
+      console.error('Could not clean up expired direct-message attachments:', error);
+    });
+  }, [cleanupExpiredMedia, user?.id]);
+
+  useEffect(() => {
+    if (!user?.id) return;
     const channel = supabase
       .channel(`direct-conversations:${user.id}`)
       .on('postgres_changes', {
@@ -203,7 +402,7 @@ const DirectMessages: React.FC = () => {
       try {
         const { data, error } = await supabase
           .from('direct_messages')
-          .select('id, conversation_id, sender_id, body, read_at, created_at')
+          .select('id, conversation_id, sender_id, body, read_at, created_at, attachment_path, attachment_name, attachment_mime, attachment_size, expires_at')
           .eq('conversation_id', activeConversationId)
           .order('created_at', { ascending: true })
           .limit(200);
@@ -307,8 +506,8 @@ const DirectMessages: React.FC = () => {
     ));
   }, [chatSearch, conversations]);
 
-  const openConversationWith = async (person: DirectMessageUser) => {
-    if (!user?.id || person.id === user.id) return;
+  const openConversationWith = useCallback(async (person: DirectMessageUser): Promise<boolean> => {
+    if (!user?.id || person.id === user.id) return false;
     try {
       const { data: conversationId, error } = await supabase.rpc('get_or_create_direct_conversation', {
         other_user_id: person.id,
@@ -320,6 +519,7 @@ const DirectMessages: React.FC = () => {
       setActiveList('chats');
       setChatSearch('');
       await loadConversations();
+      return true;
     } catch (error) {
       console.error('Could not start direct conversation:', error);
       toast({
@@ -327,8 +527,68 @@ const DirectMessages: React.FC = () => {
         description: error instanceof Error ? error.message : 'Please try again.',
         variant: 'destructive',
       });
+      return false;
+    }
+  }, [loadConversations, user?.id]);
+
+  const inviteUrlFor = (inviterId: string): string => {
+    const url = new URL('/register', window.location.origin);
+    url.searchParams.set('invite', 'direct-message');
+    url.searchParams.set('from', inviterId);
+    return url.toString();
+  };
+
+  const shareInvite = async () => {
+    if (!user?.id) return;
+    const inviteUrl = inviteUrlFor(user.id);
+    try {
+      await navigator.clipboard.writeText(inviteUrl);
+      toast({ title: 'Invite link copied', description: 'Share it with someone to sign up and start a private chat.' });
+    } catch (error) {
+      console.error('Could not copy the signup invite link:', error);
+      window.prompt('Copy this private-chat signup link:', inviteUrl);
     }
   };
+
+  const inviteTargetId = useMemo(() => {
+    const target = new URLSearchParams(location.search).get('dm');
+    return target && /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(target)
+      ? target
+      : null;
+  }, [location.search]);
+
+  useEffect(() => {
+    if (!inviteTargetId || !user?.id) return;
+    if (inviteTargetId === user.id) {
+      navigate('/chat-room', { replace: true });
+      return;
+    }
+    let active = true;
+    const openInvitedChat = async () => {
+      const { data, error } = await supabase
+        .from('users')
+        .select('id, name, avatar_url')
+        .eq('id', inviteTargetId)
+        .is('deleted_at', null)
+        .maybeSingle();
+      if (error) throw error;
+      if (!data) throw new Error('The person who invited you is no longer available.');
+      await openConversationWith(data as DirectMessageUser);
+      if (active) navigate('/chat-room', { replace: true });
+    };
+    void openInvitedChat().catch((error: unknown) => {
+      console.error('Could not open the invited direct chat:', error);
+      if (active) {
+        toast({
+          title: 'Could not open invited chat',
+          description: error instanceof Error ? error.message : 'Please try again from People.',
+          variant: 'destructive',
+        });
+        navigate('/chat-room', { replace: true });
+      }
+    });
+    return () => { active = false; };
+  }, [inviteTargetId, navigate, openConversationWith, user?.id]);
 
   const sendMessage = async (event: React.FormEvent) => {
     event.preventDefault();
@@ -362,6 +622,89 @@ const DirectMessages: React.FC = () => {
     }
   };
 
+  const sendAttachment = async (event: React.ChangeEvent<HTMLInputElement>) => {
+    const file = event.target.files?.[0];
+    event.target.value = '';
+    if (!file || !activeConversationId || !user?.id || sending) return;
+
+    const extension = getAllowedMediaExtension(file.type);
+    if (!extension) {
+      toast({ title: 'Unsupported file type', description: 'Choose a JPEG, PNG, WebP, GIF, MP4, WebM, or QuickTime video.' });
+      return;
+    }
+    if (file.size < 1 || file.size > DIRECT_MESSAGE_MEDIA_MAX_BYTES) {
+      toast({ title: 'File is too large', description: 'Attachments must be 50 MB or smaller.' });
+      return;
+    }
+
+    setSending(true);
+    let uploadedPath: string | null = null;
+    try {
+      if (file.type.startsWith('video/')) {
+        const duration = await getVideoDuration(file);
+        if (duration > DIRECT_MESSAGE_VIDEO_MAX_SECONDS) {
+          throw new Error('Videos must be 30 seconds or shorter.');
+        }
+      }
+
+      const fileId = crypto.randomUUID();
+      uploadedPath = `${activeConversationId}/${user.id}/${fileId}.${extension}`;
+      const { error: uploadError } = await supabase.storage
+        .from(DIRECT_MESSAGE_MEDIA_BUCKET)
+        .upload(uploadedPath, file, { cacheControl: '0', contentType: file.type, upsert: false });
+      if (uploadError) throw uploadError;
+
+      const filename = Array.from(file.name, (character) => {
+        const code = character.charCodeAt(0);
+        return character === '/' || character === '\\' || code < 32 || code === 127 ? '_' : character;
+      }).join('').trim().slice(0, 255) || `attachment.${extension}`;
+      const body = file.type.startsWith('video/') ? '[Video]' : '[Image]';
+      const { data, error } = await supabase
+        .from('direct_messages')
+        .insert({
+          conversation_id: activeConversationId,
+          sender_id: user.id,
+          body,
+          attachment_path: uploadedPath,
+          attachment_name: filename,
+          attachment_mime: file.type,
+          attachment_size: file.size,
+        })
+        .select('id, conversation_id, sender_id, body, read_at, created_at, attachment_path, attachment_name, attachment_mime, attachment_size, expires_at')
+        .single();
+      if (error) throw error;
+      uploadedPath = null;
+
+      try {
+        await saveDirectMessageMedia(user.id, data.id, file, filename);
+      } catch (error) {
+        console.error('Could not save sent attachment locally:', error);
+        toast({
+          title: 'Attachment sent, but not saved locally',
+          description: 'Your browser could not store a local copy. You can still download it from this chat while the relay is available.',
+          variant: 'destructive',
+        });
+      }
+      setMessages((current) => current.some((message) => message.id === data.id)
+        ? current
+        : [...current, data as DirectMessageRow]);
+      await loadConversations();
+    } catch (error) {
+      if (uploadedPath) {
+        const { error: cleanupError } = await supabase.storage.from(DIRECT_MESSAGE_MEDIA_BUCKET).remove([uploadedPath]);
+        if (cleanupError) console.error('Could not remove an unsent direct-message attachment:', cleanupError);
+      }
+      console.error('Could not send direct-message attachment:', error);
+      toast({
+        title: 'Attachment not sent',
+        description: error instanceof Error ? error.message : 'Please try again.',
+        variant: 'destructive',
+      });
+    } finally {
+      setSending(false);
+    }
+  };
+
   return (
     <div className="grid min-h-0 flex-1 grid-cols-1 grid-rows-[15rem_minmax(0,1fr)] overflow-hidden xl:grid-cols-[270px_minmax(0,1fr)] xl:grid-rows-1">
       <aside className="flex min-h-0 flex-col border-b border-slate-200 bg-white xl:border-b-0 xl:border-r">
@@ -372,14 +715,25 @@ const DirectMessages: React.FC = () => {
               {activeList === 'chats' ? `${conversations.length} private chat${conversations.length === 1 ? '' : 's'}` : 'Start a private conversation'}
             </p>
           </div>
-          <button
-            type="button"
-            onClick={() => { setActiveList(activeList === 'people' ? 'chats' : 'people'); setPeopleSearch(''); }}
-            aria-label={activeList === 'people' ? 'Show conversations' : 'Start a new chat'}
-            className="rounded-lg bg-blue-600 p-2 text-white transition-colors hover:bg-blue-700"
-          >
-            {activeList === 'people' ? <MessageSquare className="h-4 w-4" /> : <Plus className="h-4 w-4" />}
-          </button>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => { void shareInvite(); }}
+              aria-label="Copy private chat signup invite"
+              title="Invite someone to sign up"
+              className="rounded-lg border border-slate-200 p-2 text-slate-600 transition-colors hover:bg-slate-100"
+            >
+              <Link2 className="h-4 w-4" />
+            </button>
+            <button
+              type="button"
+              onClick={() => { setActiveList(activeList === 'people' ? 'chats' : 'people'); setPeopleSearch(''); }}
+              aria-label={activeList === 'people' ? 'Show conversations' : 'Start a new chat'}
+              className="rounded-lg bg-blue-600 p-2 text-white transition-colors hover:bg-blue-700"
+            >
+              {activeList === 'people' ? <MessageSquare className="h-4 w-4" /> : <Plus className="h-4 w-4" />}
+            </button>
+          </div>
         </div>
 
         <div className="mx-4 mb-3 flex rounded-lg bg-slate-100 p-1">
@@ -494,7 +848,7 @@ const DirectMessages: React.FC = () => {
               <PersonAvatar person={activeConversation.other_user} className="h-10 w-10 text-xs" />
               <div className="min-w-0">
                 <h2 className="truncate text-sm font-bold text-slate-900">{activeConversation.other_user.name || 'VindiStream member'}</h2>
-                <p className="text-xs text-slate-500">Direct message</p>
+                <p className="text-xs text-slate-500">Private chat · media relay expires after 24 hours</p>
               </div>
             </header>
 
@@ -517,6 +871,12 @@ const DirectMessages: React.FC = () => {
                       <div key={message.id} className={`flex ${isOwnMessage ? 'justify-end' : 'justify-start'}`}>
                         <div className={`max-w-[85%] rounded-2xl px-4 py-2.5 shadow-sm sm:max-w-[75%] ${isOwnMessage ? 'rounded-br-md bg-blue-600 text-white' : 'rounded-bl-md border border-slate-100 bg-white text-slate-800'}`}>
                           <p className="whitespace-pre-wrap break-words text-sm leading-relaxed">{message.body}</p>
+                          {message.attachment_path && user?.id && (
+                            <DirectMessageAttachment
+                              message={message}
+                              userId={user.id}
+                            />
+                          )}
                           <div className={`mt-1 flex items-center justify-end gap-1 text-[10px] ${isOwnMessage ? 'text-blue-100' : 'text-slate-400'}`}>
                             <span>{formatMessageTime(message.created_at)}</span>
                             {isOwnMessage && (message.read_at ? <CheckCheck className="h-3.5 w-3.5" /> : <Check className="h-3.5 w-3.5" />)}
@@ -531,7 +891,25 @@ const DirectMessages: React.FC = () => {
             </div>
 
             <form onSubmit={(event) => { void sendMessage(event); }} className="border-t border-slate-200 bg-white p-3 sm:p-4">
+              <input
+                ref={fileInputRef}
+                type="file"
+                accept="image/jpeg,image/png,image/webp,image/gif,video/mp4,video/webm,video/quicktime"
+                className="hidden"
+                onChange={(event) => { void sendAttachment(event); }}
+                aria-label="Choose an image or short video"
+              />
               <div className="flex items-center gap-2 rounded-2xl border border-slate-200 bg-white p-1.5 shadow-sm focus-within:border-blue-300">
+                <button
+                  type="button"
+                  onClick={() => fileInputRef.current?.click()}
+                  disabled={sending}
+                  aria-label="Attach an image or video"
+                  title="Attach image or video (50 MB max, video up to 30 seconds)"
+                  className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl text-slate-500 transition-colors hover:bg-slate-100 hover:text-blue-600 disabled:opacity-50"
+                >
+                  {sending ? <Loader2 className="h-4 w-4 animate-spin" /> : <ImagePlus className="h-4 w-4" />}
+                </button>
                 <input
                   value={messageInput}
                   onChange={(event) => setMessageInput(event.target.value.slice(0, 2000))}

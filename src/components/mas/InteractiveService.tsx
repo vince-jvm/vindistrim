@@ -116,7 +116,7 @@ const InteractiveService: React.FC = () => {
   // DB rooms
   const [activeRooms, setActiveRooms] = useState<ServiceRoom[]>([]);
   const [loadingRooms, setLoadingRooms] = useState(true);
-  const [dashboardTab, setDashboardTab] = useState<'chats' | 'rooms'>('chats');
+  const [dashboardTab, setDashboardTab] = useState<'chats' | 'rooms'>('rooms');
   const [dashboardSearch, setDashboardSearch] = useState('');
   const [selectedDashboardRoomId, setSelectedDashboardRoomId] = useState('');
   const [subscribedRoomIds, setSubscribedRoomIds] = useState<Set<string>>(new Set());
@@ -470,6 +470,10 @@ const InteractiveService: React.FC = () => {
   }, []);
 
   useEffect(() => { fetchActiveRooms(); }, [fetchActiveRooms]);
+
+  useEffect(() => {
+    setDashboardTab(isAuthenticated ? 'chats' : 'rooms');
+  }, [isAuthenticated]);
 
   useEffect(() => {
     setSubscribedRoomIds(new Set());
@@ -3293,6 +3297,13 @@ const InteractiveService: React.FC = () => {
   const popularRooms = [...matchingDashboardRooms]
     .sort((a, b) => b.participant_count - a.participant_count)
     .slice(0, 5);
+  const handleDashboardTabChange = (tab: 'chats' | 'rooms') => {
+    if (tab === 'chats' && !isAuthenticated) {
+      setShowAuthModal(true);
+      return;
+    }
+    setDashboardTab(tab);
+  };
 
   return (
     <div className="min-h-screen bg-slate-100 px-2 pb-5 pt-16 sm:px-4 lg:px-6">
@@ -3309,7 +3320,8 @@ const InteractiveService: React.FC = () => {
             <nav className="space-y-2" aria-label="Messaging navigation">
               <button
                 type="button"
-                onClick={() => setDashboardTab('chats')}
+                onClick={() => handleDashboardTabChange('chats')}
+                title={isAuthenticated ? 'Private chats' : 'Sign in to use private chats'}
                 className={`flex w-full items-center gap-3 rounded-xl px-3 py-3 text-left text-sm font-semibold transition-colors ${dashboardTab === 'chats' ? 'bg-blue-600 text-white shadow-lg shadow-blue-950/20' : 'text-blue-100 hover:bg-white/10'}`}
               >
                 <MessageSquare className="h-4 w-4" /> Chats
@@ -3406,7 +3418,7 @@ const InteractiveService: React.FC = () => {
               })}
             </div>
             <div className="border-t border-slate-100 px-4 py-3 text-xs text-slate-500 sm:px-5">
-              Signed in as <span className="font-semibold text-slate-700">{profile?.name || user?.email?.split('@')[0] || 'Guest'}</span>
+              {isAuthenticated ? 'Signed in as' : 'Browsing as'} <span className="font-semibold text-slate-700">{profile?.name || user?.email?.split('@')[0] || 'Guest'}</span>
             </div>
           </aside>
 
@@ -3415,7 +3427,8 @@ const InteractiveService: React.FC = () => {
               <div className="flex items-center gap-1 rounded-full bg-slate-100 p-1">
                 <button
                   type="button"
-                  onClick={() => setDashboardTab('chats')}
+                  onClick={() => handleDashboardTabChange('chats')}
+                  title={isAuthenticated ? 'Private chats' : 'Sign in to use private chats'}
                   aria-pressed={dashboardTab === 'chats'}
                   className={`flex items-center gap-2 rounded-full px-4 py-2 text-xs font-semibold transition-colors ${dashboardTab === 'chats' ? 'bg-blue-600 text-white shadow-sm' : 'text-slate-600 hover:text-slate-900'}`}
                 >
@@ -3449,7 +3462,7 @@ const InteractiveService: React.FC = () => {
                 <div className="mb-5 flex items-center justify-between gap-4">
                   <div>
                     <h2 className="text-xl font-bold text-slate-900">Discover rooms</h2>
-                    <p className="mt-1 text-sm text-slate-500">Join live conversations or follow a permanent room.</p>
+                    <p className="mt-1 text-sm text-slate-500">Open to everyone: join live rooms as a guest. Sign in to create rooms or use private chats.</p>
                   </div>
                   <button
                     type="button"
