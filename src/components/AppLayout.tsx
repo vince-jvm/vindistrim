@@ -355,7 +355,7 @@ const AppLayout: React.FC = () => {
       <SubscriptionModal isOpen={showSubscriptionModal} onClose={() => setShowSubscriptionModal(false)} />
       <HomeAdPopup />
       <main>{renderView()}</main>
-      {currentView !== 'estore' && <Footer />}
+      {currentView !== 'estore' && currentView !== 'interactive-service' && <Footer />}
     </div>
   );
 };

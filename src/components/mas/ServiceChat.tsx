@@ -733,7 +733,7 @@ const ServiceChat: React.FC<ServiceChatProps> = ({
   // Nickname prompt
   if (showNicknamePrompt) {
     return (
-      <div className={`flex flex-col min-h-0 rounded-2xl bg-gray-900/80 border border-gray-800/50 overflow-hidden ${className}`}>
+      <div className={`flex h-full flex-col min-h-0 rounded-2xl bg-gray-900/80 border border-gray-800/50 overflow-hidden ${className}`}>
         <div className="flex items-center justify-between px-4 py-3 border-b border-gray-800/50">
           <div className="flex items-center gap-2"><MessageSquare className="w-4 h-4 text-purple-400" /><span className="text-sm font-semibold text-white">Service Chat</span></div>
           {showCloseButton && onClose && <button onClick={onClose} className="p-1 text-gray-500 hover:text-white"><X className="w-4 h-4" /></button>}
@@ -755,7 +755,7 @@ const ServiceChat: React.FC<ServiceChatProps> = ({
   const activeBans = bannedUsers.filter(b => !b.expires_at || new Date(b.expires_at) > new Date());
 
   return (
-    <div className={`flex flex-col min-h-0 rounded-2xl bg-gray-900/80 border border-gray-800/50 overflow-hidden ${className}`}>
+    <div className={`flex h-full flex-col min-h-0 rounded-2xl bg-gray-900/80 border border-gray-800/50 overflow-hidden ${className}`}>
       {/* Header */}
       <div className="flex items-center justify-between px-4 py-3 border-b border-gray-800/50 flex-shrink-0">
         <div className="flex items-center gap-2">
@@ -819,7 +819,7 @@ const ServiceChat: React.FC<ServiceChatProps> = ({
       )}
 
       {/* Messages */}
-      <div ref={chatContainerRef} onScroll={handleScroll} className="flex-1 min-h-0 overflow-y-auto overscroll-contain p-4 space-y-2.5">
+      <div ref={chatContainerRef} onScroll={handleScroll} className="min-h-0 flex-1 overflow-y-auto overscroll-contain p-4 space-y-2.5">
         {loading ? (
           <div className="flex items-center justify-center py-8"><Loader2 className="w-5 h-5 text-gray-500 animate-spin" /></div>
         ) : messages.length === 0 ? (
@@ -948,7 +948,7 @@ const ServiceChat: React.FC<ServiceChatProps> = ({
       )}
 
       {/* Input */}
-      <div className="p-3 border-t border-gray-800/50 flex-shrink-0">
+      <div className="flex-shrink-0 border-t border-gray-800/50 p-3">
         {rateLimited && (
           <div className="flex items-center gap-2 mb-2 px-3 py-1.5 rounded-lg bg-amber-500/10 border border-amber-500/20">
             <Clock className="w-3 h-3 text-amber-400" /><span className="text-[10px] text-amber-400">Rate limited: wait {rateLimitTimer}s</span>

@@ -2767,7 +2767,7 @@ const InteractiveService: React.FC = () => {
       : hostParticipant;
     const otherParticipants = lkParticipants.filter(participant => participant.identity !== featuredParticipant?.identity);
     return (
-      <div ref={serviceContainerRef} className="relative isolate min-h-screen overflow-hidden bg-gray-950 pt-16">
+      <div ref={serviceContainerRef} className="relative isolate h-dvh overflow-hidden bg-gray-950 pt-16">
         <audio ref={backgroundMusicAudioRef} src={backgroundMusicUrl || undefined} loop preload="metadata" className="hidden" />
         {activeRoom?.room_banner && (
           <div className="pointer-events-none absolute inset-x-0 top-16 bottom-0 z-0 overflow-hidden" aria-hidden="true">
@@ -3306,17 +3306,10 @@ const InteractiveService: React.FC = () => {
   };
 
   return (
-    <div className="min-h-screen bg-slate-100 px-2 pb-5 pt-16 sm:px-4 lg:px-6">
-      <div className="mx-auto h-[calc(100dvh-5rem)] min-h-[620px] max-w-[1700px] overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-xl shadow-slate-300/40 sm:rounded-[26px]">
+    <div className="h-dvh overflow-hidden bg-slate-100 pt-16">
+      <div className="h-[calc(100dvh-4rem)] min-h-0 w-full overflow-hidden border-y border-slate-200 bg-white">
         <div className={`grid h-full min-h-0 grid-cols-1 ${dashboardTab === 'chats' ? 'grid-rows-1 xl:grid-cols-[176px_minmax(0,1fr)_292px]' : 'grid-rows-[minmax(0,18rem)_minmax(0,1fr)] xl:grid-cols-[176px_280px_minmax(0,1fr)_292px] xl:grid-rows-1'}`}>
           <aside className="hidden flex-col bg-[#0b245c] px-4 py-5 text-white xl:flex">
-            <div className="mb-9 px-1">
-              <div className="flex items-center gap-2.5">
-                <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-blue-500 text-xl font-black">V</div>
-                <div className="text-lg font-bold tracking-tight">Vindi<span className="text-cyan-300">Stream</span></div>
-              </div>
-              <p className="mt-1 text-[10px] text-blue-200">Connect · Chat · Share</p>
-            </div>
             <nav className="space-y-2" aria-label="Messaging navigation">
               <button
                 type="button"
