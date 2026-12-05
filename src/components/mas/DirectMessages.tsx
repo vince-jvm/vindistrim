@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  Check, CheckCheck, Download, ImagePlus, Link2, Loader2, MessageSquare, Plus, Search, Send, UserRound,
+  Check, CheckCheck, ChevronLeft, Download, File as FileIcon, Link2, Loader2, MessageSquare, Paperclip, Plus, Search, Send, UserRound,
 } from 'lucide-react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { useAuth } from '@/contexts/AuthContext';
@@ -51,6 +51,19 @@ interface DirectMessageRow {
 
 function formatMessageTime(value: string): string {
   return new Date(value).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+}
+
+function formatFileSize(bytes: number | null | undefined): string {
+  if (bytes == null || !Number.isFinite(bytes)) return '';
+  if (bytes < 1024) return `${bytes} B`;
+  const units = ['KB', 'MB', 'GB'];
+  let size = bytes / 1024;
+  let unitIndex = 0;
+  while (size >= 1024 && unitIndex < units.length - 1) {
+    size /= 1024;
+    unitIndex += 1;
+  }
+  return `${size.toFixed(size < 10 ? 1 : 0)} ${units[unitIndex]}`;
 }
 
 function getInitials(name: string | null | undefined): string {
@@ -170,34 +183,59 @@ const DirectMessageAttachment: React.FC<{
   }
 
   const filename = message.attachment_name || 'attachment';
+  const isImage = ['image/jpeg', 'image/png', 'image/webp', 'image/gif'].includes(message.attachment_mime || '');
+  const isVideo = ['video/mp4', 'video/webm', 'video/quicktime'].includes(message.attachment_mime || '');
   return (
     <div ref={containerRef} className="mt-2">
-      {message.attachment_mime?.startsWith('video/') ? (
+      {isVideo ? (
         <video src={objectUrl} controls preload="metadata" className="max-h-64 max-w-full rounded-lg" aria-label={filename} />
-      ) : (
+      ) : isImage ? (
         <img src={objectUrl} alt={filename} loading="lazy" className="max-h-64 max-w-full rounded-lg object-contain" />
-      )}
-      <div className="mt-1 flex items-center justify-between gap-3 text-[10px] opacity-80">
-        <span className="truncate">{filename}{localWarning ? ' · not saved locally' : ' · saved on this device'}</span>
-        <a href={objectUrl} download={filename} className="flex shrink-0 items-center gap-1 hover:underline">
-          <Download className="h-3 w-3" /> Save
+      ) : (
+        <a
+          href={objectUrl}
+          download={filename}
+          className="mt-2 flex max-w-[280px] items-center gap-3 rounded-xl border border-current/20 bg-black/5 p-3 transition-colors hover:bg-black/10"
+        >
+          <FileIcon className="h-5 w-5 shrink-0" />
+          <span className="min-w-0 flex-1">
+            <span className="block truncate text-xs font-semibold">{filename}</span>
+            <span className="mt-0.5 block text-[10px] opacity-75">
+              {formatFileSize(message.attachment_size)}
+              {localWarning ? ' · not saved locally' : ' · saved on this device'}
+            </span>
+          </span>
+          <Download className="h-4 w-4 shrink-0" />
         </a>
-      </div>
+      )}
+      {(isImage || isVideo) && (
+        <div className="mt-1 flex items-center justify-between gap-3 text-[10px] opacity-80">
+          <span className="truncate">{filename}{localWarning ? ' · not saved locally' : ' · saved on this device'}</span>
+          <a href={objectUrl} download={filename} className="flex shrink-0 items-center gap-1 hover:underline">
+            <Download className="h-3 w-3" /> Save
+          </a>
+        </div>
+      )}
     </div>
   );
 };
 
-function getAllowedMediaExtension(mimeType: string): string | null {
-  const extensions: Record<string, string> = {
-    'image/jpeg': 'jpg',
-    'image/png': 'png',
-    'image/webp': 'webp',
-    'image/gif': 'gif',
-    'video/mp4': 'mp4',
-    'video/webm': 'webm',
-    'video/quicktime': 'mov',
+function getAttachmentMimeType(file: File): string {
+  const detectedMimeType = file.type.trim().toLowerCase();
+  if (detectedMimeType) return detectedMimeType;
+
+  const extension = file.name.split('.').pop()?.toLowerCase() || '';
+  const knownTypes: Record<string, string> = {
+    jpg: 'image/jpeg',
+    jpeg: 'image/jpeg',
+    png: 'image/png',
+    webp: 'image/webp',
+    gif: 'image/gif',
+    mp4: 'video/mp4',
+    webm: 'video/webm',
+    mov: 'video/quicktime',
   };
-  return extensions[mimeType] || null;
+  return knownTypes[extension] || 'application/octet-stream';
 }
 
 function getVideoDuration(file: File): Promise<number> {
@@ -237,6 +275,7 @@ const DirectMessages: React.FC = () => {
   const [loadingMessages, setLoadingMessages] = useState(false);
   const [loadingPeople, setLoadingPeople] = useState(false);
   const [sending, setSending] = useState(false);
+  const [mobileShowingConversation, setMobileShowingConversation] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [peopleError, setPeopleError] = useState<string | null>(null);
   const messagesEndRef = useRef<HTMLDivElement>(null);
@@ -516,6 +555,7 @@ const DirectMessages: React.FC = () => {
       if (!conversationId) throw new Error('The conversation could not be opened.');
 
       setActiveConversationId(conversationId);
+      setMobileShowingConversation(true);
       setActiveList('chats');
       setChatSearch('');
       await loadConversations();
@@ -627,9 +667,12 @@ const DirectMessages: React.FC = () => {
     event.target.value = '';
     if (!file || !activeConversationId || !user?.id || sending) return;
 
-    const extension = getAllowedMediaExtension(file.type);
-    if (!extension) {
-      toast({ title: 'Unsupported file type', description: 'Choose a JPEG, PNG, WebP, GIF, MP4, WebM, or QuickTime video.' });
+    const attachmentMimeType = getAttachmentMimeType(file);
+    if (
+      attachmentMimeType.length > 255
+      || !/^[a-z0-9][a-z0-9!#$&^_.+-]*\/[a-z0-9][a-z0-9!#$&^_.+-]*$/i.test(attachmentMimeType)
+    ) {
+      toast({ title: 'Unsupported file type', description: 'This file has an invalid content type.' });
       return;
     }
     if (file.size < 1 || file.size > DIRECT_MESSAGE_MEDIA_MAX_BYTES) {
@@ -640,7 +683,7 @@ const DirectMessages: React.FC = () => {
     setSending(true);
     let uploadedPath: string | null = null;
     try {
-      if (file.type.startsWith('video/')) {
+      if (attachmentMimeType.startsWith('video/')) {
         const duration = await getVideoDuration(file);
         if (duration > DIRECT_MESSAGE_VIDEO_MAX_SECONDS) {
           throw new Error('Videos must be 30 seconds or shorter.');
@@ -648,17 +691,19 @@ const DirectMessages: React.FC = () => {
       }
 
       const fileId = crypto.randomUUID();
-      uploadedPath = `${activeConversationId}/${user.id}/${fileId}.${extension}`;
+      uploadedPath = `${activeConversationId}/${user.id}/${fileId}`;
       const { error: uploadError } = await supabase.storage
         .from(DIRECT_MESSAGE_MEDIA_BUCKET)
-        .upload(uploadedPath, file, { cacheControl: '0', contentType: file.type, upsert: false });
+        .upload(uploadedPath, file, { cacheControl: '0', contentType: attachmentMimeType, upsert: false });
       if (uploadError) throw uploadError;
 
       const filename = Array.from(file.name, (character) => {
         const code = character.charCodeAt(0);
         return character === '/' || character === '\\' || code < 32 || code === 127 ? '_' : character;
-      }).join('').trim().slice(0, 255) || `attachment.${extension}`;
-      const body = file.type.startsWith('video/') ? '[Video]' : '[Image]';
+      }).join('').trim().slice(0, 255) || 'attachment';
+      const body = attachmentMimeType.startsWith('video/')
+        ? '[Video]'
+        : attachmentMimeType.startsWith('image/') ? '[Image]' : '[File]';
       const { data, error } = await supabase
         .from('direct_messages')
         .insert({
@@ -667,7 +712,7 @@ const DirectMessages: React.FC = () => {
           body,
           attachment_path: uploadedPath,
           attachment_name: filename,
-          attachment_mime: file.type,
+          attachment_mime: attachmentMimeType,
           attachment_size: file.size,
         })
         .select('id, conversation_id, sender_id, body, read_at, created_at, attachment_path, attachment_name, attachment_mime, attachment_size, expires_at')
@@ -706,8 +751,8 @@ const DirectMessages: React.FC = () => {
   };
 
   return (
-    <div className="grid min-h-0 flex-1 grid-cols-1 grid-rows-[15rem_minmax(0,1fr)] overflow-hidden xl:grid-cols-[270px_minmax(0,1fr)] xl:grid-rows-1">
-      <aside className="flex min-h-0 flex-col border-b border-slate-200 bg-white xl:border-b-0 xl:border-r">
+    <div className="grid min-h-0 flex-1 grid-cols-1 grid-rows-1 overflow-hidden xl:grid-cols-[270px_minmax(0,1fr)]">
+      <aside className={`${mobileShowingConversation ? 'hidden xl:flex' : 'flex'} min-h-0 flex-col border-b border-slate-200 bg-white xl:border-b-0 xl:border-r`}>
         <div className="flex items-center justify-between px-4 pb-3 pt-4">
           <div>
             <h2 className="text-base font-bold text-slate-900">{activeList === 'chats' ? 'Conversations' : 'Find people'}</h2>
@@ -736,7 +781,7 @@ const DirectMessages: React.FC = () => {
           </div>
         </div>
 
-        <div className="mx-4 mb-3 flex rounded-lg bg-slate-100 p-1">
+        <div className="mx-4 mb-3 hidden rounded-lg bg-slate-100 p-1 xl:flex">
           <button
             type="button"
             onClick={() => setActiveList('chats')}
@@ -787,7 +832,10 @@ const DirectMessages: React.FC = () => {
               <button
                 key={conversation.id}
                 type="button"
-                onClick={() => setActiveConversationId(conversation.id)}
+                onClick={() => {
+                  setActiveConversationId(conversation.id);
+                  setMobileShowingConversation(true);
+                }}
                 aria-pressed={conversation.id === activeConversationId}
                 className={`mb-1 flex w-full items-center gap-3 rounded-xl px-3 py-3 text-left transition-colors ${conversation.id === activeConversationId ? 'bg-blue-50' : 'hover:bg-slate-50'}`}
               >
@@ -832,7 +880,7 @@ const DirectMessages: React.FC = () => {
         </div>
       </aside>
 
-      <section className="flex min-h-0 min-w-0 flex-col bg-white">
+      <section className={`${mobileShowingConversation ? 'flex' : 'hidden xl:flex'} min-h-0 min-w-0 flex-col bg-white`}>
         {!activeConversation ? (
           <div className="flex flex-1 flex-col items-center justify-center px-6 text-center">
             <div className="flex h-16 w-16 items-center justify-center rounded-2xl bg-blue-50 text-blue-600"><MessageSquare className="h-8 w-8" /></div>
@@ -845,10 +893,18 @@ const DirectMessages: React.FC = () => {
         ) : (
           <>
             <header className="flex min-h-[68px] items-center gap-3 border-b border-slate-200 px-4 sm:px-6">
+              <button
+                type="button"
+                onClick={() => setMobileShowingConversation(false)}
+                aria-label="Back to conversations"
+                className="rounded-lg p-2 text-slate-500 hover:bg-slate-100 hover:text-slate-900 xl:hidden"
+              >
+                <ChevronLeft className="h-5 w-5" />
+              </button>
               <PersonAvatar person={activeConversation.other_user} className="h-10 w-10 text-xs" />
               <div className="min-w-0">
                 <h2 className="truncate text-sm font-bold text-slate-900">{activeConversation.other_user.name || 'VindiStream member'}</h2>
-                <p className="text-xs text-slate-500">Private chat · media relay expires after 24 hours</p>
+                <p className="text-xs text-slate-500">Images, short videos, and files · relay expires after 24 hours</p>
               </div>
             </header>
 
@@ -894,21 +950,20 @@ const DirectMessages: React.FC = () => {
               <input
                 ref={fileInputRef}
                 type="file"
-                accept="image/jpeg,image/png,image/webp,image/gif,video/mp4,video/webm,video/quicktime"
                 className="hidden"
                 onChange={(event) => { void sendAttachment(event); }}
-                aria-label="Choose an image or short video"
+                aria-label="Choose an image, video, or file"
               />
               <div className="flex items-center gap-2 rounded-2xl border border-slate-200 bg-white p-1.5 shadow-sm focus-within:border-blue-300">
                 <button
                   type="button"
                   onClick={() => fileInputRef.current?.click()}
                   disabled={sending}
-                  aria-label="Attach an image or video"
-                  title="Attach image or video (50 MB max, video up to 30 seconds)"
+                  aria-label="Attach an image, video, or file"
+                  title="Attach an image, short video, or file (50 MB max, video up to 30 seconds)"
                   className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl text-slate-500 transition-colors hover:bg-slate-100 hover:text-blue-600 disabled:opacity-50"
                 >
-                  {sending ? <Loader2 className="h-4 w-4 animate-spin" /> : <ImagePlus className="h-4 w-4" />}
+                  {sending ? <Loader2 className="h-4 w-4 animate-spin" /> : <Paperclip className="h-4 w-4" />}
                 </button>
                 <input
                   value={messageInput}

@@ -23,7 +23,7 @@ import {
   Wifi, WifiOff, Radio, Zap, ServerCrash, ChevronLeft,
   PanelRightClose, PanelRightOpen, Circle, StopCircle,
   SlidersHorizontal, MonitorSpeaker, Image, Upload, Music2, Play, Pause, Pencil, Save, Trash2,
-  Search
+  Search, UserRound
 } from 'lucide-react';
 import { toast } from '@/components/ui/use-toast';
 import { getOptimizedImageUrl } from '@/lib/media-proxy';
@@ -109,9 +109,19 @@ const getValidUuidOrNull = (value?: string | null) => {
     : null;
 };
 
+const LiveRoomBadge: React.FC<{ className?: string }> = ({ className = '' }) => (
+  <span className={`inline-flex items-center gap-1.5 rounded-full bg-rose-600 px-2.5 py-1 text-[10px] font-bold text-white ${className}`} aria-label="Live now">
+    <span className="relative flex h-2 w-2">
+      <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-rose-200 opacity-75" />
+      <span className="relative inline-flex h-2 w-2 rounded-full bg-white" />
+    </span>
+    LIVE
+  </span>
+);
+
 const InteractiveService: React.FC = () => {
   const { isAuthenticated, profile, user } = useAuth();
-  const { setShowAuthModal } = useAppContext();
+  const { setShowAuthModal, setCurrentView } = useAppContext();
 
   // DB rooms
   const [activeRooms, setActiveRooms] = useState<ServiceRoom[]>([]);
@@ -3304,11 +3314,22 @@ const InteractiveService: React.FC = () => {
     }
     setDashboardTab(tab);
   };
+  const handleMobileNavigation = (destination: 'chats' | 'rooms' | 'calls' | 'profile') => {
+    if (destination === 'chats' || destination === 'rooms') {
+      handleDashboardTabChange(destination);
+      return;
+    }
+    if (!isAuthenticated) {
+      setShowAuthModal(true);
+      return;
+    }
+    setCurrentView(destination === 'calls' ? 'live-streams' : 'account-settings');
+  };
 
   return (
     <div className="h-dvh overflow-hidden bg-slate-100 pt-16">
-      <div className="h-[calc(100dvh-4rem)] min-h-0 w-full overflow-hidden border-y border-slate-200 bg-white">
-        <div className={`grid h-full min-h-0 grid-cols-1 ${dashboardTab === 'chats' ? 'grid-rows-1 xl:grid-cols-[176px_minmax(0,1fr)_292px]' : 'grid-rows-[minmax(0,18rem)_minmax(0,1fr)] xl:grid-cols-[176px_280px_minmax(0,1fr)_292px] xl:grid-rows-1'}`}>
+      <div className="flex h-[calc(100dvh-4rem)] min-h-0 w-full flex-col overflow-hidden border-y border-slate-200 bg-white">
+        <div className={`grid min-h-0 flex-1 grid-cols-1 ${dashboardTab === 'chats' ? 'xl:grid-cols-[176px_minmax(0,1fr)_292px]' : 'xl:grid-cols-[176px_280px_minmax(0,1fr)_292px] xl:grid-rows-1'}`}>
           <aside className="hidden flex-col bg-[#0b245c] px-4 py-5 text-white xl:flex">
             <nav className="space-y-2" aria-label="Messaging navigation">
               <button
@@ -3344,7 +3365,7 @@ const InteractiveService: React.FC = () => {
             </div>
           </aside>
 
-          <aside className={dashboardTab === 'chats' ? 'hidden' : 'flex min-h-0 flex-col border-b border-slate-200 bg-white xl:border-b-0 xl:border-r'}>
+          <aside className={dashboardTab === 'chats' ? 'hidden' : 'hidden min-h-0 flex-col border-b border-slate-200 bg-white xl:flex xl:border-b-0 xl:border-r'}>
             <div className="flex items-center justify-between px-4 pb-3 pt-4 sm:px-5">
               <div>
                 <h1 className="text-lg font-bold text-slate-900">Rooms</h1>
@@ -3397,12 +3418,12 @@ const InteractiveService: React.FC = () => {
                       {(room.room_banner || room.event_poster)
                         ? <img src={getOptimizedImageUrl(room.room_banner || room.event_poster || '')} alt="" className="h-full w-full object-cover" />
                         : config.icon}
-                      {room.is_active && <span className="absolute bottom-0 right-0 h-3 w-3 rounded-full border-2 border-white bg-emerald-500" />}
+                      {room.is_active && <span className="absolute bottom-0 right-0 h-3 w-3 rounded-full border-2 border-white bg-rose-600"><span className="absolute inset-0 animate-ping rounded-full bg-rose-400 opacity-75" /></span>}
                     </span>
                     <span className="min-w-0 flex-1">
                       <span className="flex items-center justify-between gap-2">
                         <span className="truncate text-sm font-semibold text-slate-900">{room.title}</span>
-                        <span className="shrink-0 text-[10px] text-slate-400">{room.is_active ? 'Live' : 'Room'}</span>
+                        {room.is_active ? <LiveRoomBadge className="shrink-0 px-2 py-0.5 text-[9px]" /> : <span className="shrink-0 text-[10px] text-slate-400">Room</span>}
                       </span>
                       <span className="mt-1 block truncate text-xs text-slate-500">{room.description || `${config.label} · ${room.host_name}`}</span>
                     </span>
@@ -3437,7 +3458,7 @@ const InteractiveService: React.FC = () => {
                 </button>
               </div>
               <div className="flex items-center gap-2 text-xs text-slate-600 sm:gap-3">
-                <span className="hidden items-center gap-1.5 sm:flex"><span className="h-2 w-2 rounded-full bg-emerald-500" /> Live rooms ({activeRooms.filter((room) => room.is_active).length})</span>
+                <span className="hidden items-center gap-1.5 sm:flex"><span className="relative flex h-2 w-2"><span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-rose-300 opacity-75" /><span className="relative h-2 w-2 rounded-full bg-rose-600" /></span> Live rooms ({activeRooms.filter((room) => room.is_active).length})</span>
                 <button
                   type="button"
                   onClick={() => setShowJoinModal(true)}
@@ -3488,9 +3509,9 @@ const InteractiveService: React.FC = () => {
                             {(room.room_banner || room.event_poster)
                               ? <img src={getOptimizedImageUrl(room.room_banner || room.event_poster || '')} alt="" className="h-full w-full object-cover" />
                               : <div className={`flex h-full items-center justify-center bg-gradient-to-br ${config.gradient} text-white`}>{config.icon}</div>}
-                            <span className={`absolute right-3 top-3 rounded-full px-2.5 py-1 text-[10px] font-bold ${room.is_active ? 'bg-emerald-500 text-white' : 'bg-white/90 text-slate-700'}`}>
-                              {room.is_active ? 'LIVE' : 'PERMANENT'}
-                            </span>
+                            {room.is_active
+                              ? <LiveRoomBadge className="absolute right-3 top-3 shadow-sm" />
+                              : <span className="absolute right-3 top-3 rounded-full bg-white/90 px-2.5 py-1 text-[10px] font-bold text-slate-700">PERMANENT</span>}
                           </div>
                           <div className="p-4">
                             <div className="flex items-start justify-between gap-3">
@@ -3569,7 +3590,7 @@ const InteractiveService: React.FC = () => {
                       <h3 className="truncate text-xs font-bold text-slate-900">{room.title}</h3>
                       <p className="mt-1 text-[11px] text-slate-500">{room.participant_count} members</p>
                       <div className="mt-2 flex items-center justify-between gap-2">
-                        <span className={`text-[10px] font-semibold ${room.is_active ? 'text-emerald-600' : 'text-slate-400'}`}>{room.is_active ? 'Live now' : config.label}</span>
+                        {room.is_active ? <LiveRoomBadge className="px-2 py-0.5 text-[9px]" /> : <span className="text-[10px] font-semibold text-slate-400">{config.label}</span>}
                         <button
                           type="button"
                           onClick={() => { setSelectedDashboardRoomId(room.id); handleJoinActiveRoom(room, isMyRoom); }}
@@ -3594,6 +3615,30 @@ const InteractiveService: React.FC = () => {
             </div>
           </aside>
         </div>
+        {isMobileApp && (
+          <nav className="flex h-[4.25rem] shrink-0 items-center justify-around border-t border-slate-200 bg-white px-2 pb-[env(safe-area-inset-bottom)]" aria-label="Messaging navigation">
+            {([
+              { id: 'chats', label: 'Chats', icon: MessageSquare },
+              { id: 'rooms', label: 'Rooms', icon: Users },
+              { id: 'calls', label: 'Calls', icon: Phone },
+              { id: 'profile', label: 'Profile', icon: UserRound },
+            ] as const).map(({ id, label, icon: Icon }) => {
+              const active = (id === 'chats' && dashboardTab === 'chats') || (id === 'rooms' && dashboardTab === 'rooms');
+              return (
+                <button
+                  key={id}
+                  type="button"
+                  onClick={() => handleMobileNavigation(id)}
+                  aria-current={active ? 'page' : undefined}
+                  className={`flex min-w-[4rem] flex-col items-center gap-1 rounded-xl px-3 py-1.5 text-[10px] font-semibold transition-colors ${active ? 'text-blue-700' : 'text-slate-500 hover:text-slate-900'}`}
+                >
+                  <Icon className={`h-5 w-5 ${active ? 'fill-blue-100' : ''}`} />
+                  {label}
+                </button>
+              );
+            })}
+          </nav>
+        )}
       </div>
 
       {/* CREATE SERVICE MODAL */}
