@@ -99,9 +99,11 @@ const ProtectedRoute: React.FC<ProtectedRouteProps> = ({ children, requiredRole,
 
   // Check role-based access
   if (requiredRole) {
+    const hasAdminAccess = ['true', 't', '1'].includes(String(profile?.is_admin ?? '').toLowerCase())
+      || ['admin', 'super_admin', 'super'].includes(profile?.role || '');
     const hasAccess = requiredRole === 'admin'
-      ? profile?.role === 'admin' || profile?.is_admin === true
-      : (profile?.role === requiredRole || profile?.role === 'admin');
+      ? hasAdminAccess
+      : (profile?.role === requiredRole || hasAdminAccess);
 
     if (!hasAccess) {
       return (

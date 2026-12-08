@@ -28,6 +28,7 @@ export type ViewType =
   | 'admin-subscriptions'
   | 'admin-stores'
   | 'admin-channels'
+  | 'admin-rooms'
   | 'admin-orders'
   | 'admin-payments'
   | 'admin-donations'

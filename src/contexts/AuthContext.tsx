@@ -7,7 +7,7 @@ export interface UserProfile {
   id: string;
   name: string;
   email: string;
-  role: 'viewer' | 'broadcaster' | 'admin' | 'student' | 'teacher';
+  role: 'viewer' | 'broadcaster' | 'admin' | 'super_admin' | 'super' | 'student' | 'teacher';
   subscription: 'free' | 'pro' | 'enterprise' | 'basic' | 'premium';
   avatar_url: string | null;
   created_at: string;

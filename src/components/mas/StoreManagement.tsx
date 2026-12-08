@@ -9,16 +9,19 @@ import { CURRENCIES, normalizeCurrencyCode } from '@/lib/currency';
 import PolicyManagement from './PolicyManagement';
 import {
   ChevronDown, ChevronUp, TrendingUp, Package, Truck,
-  ShoppingBag, DollarSign, Edit2, Check, X,
+  ShoppingBag, DollarSign, Edit2, Check, X, Trash2,
 } from 'lucide-react';
 import { toast } from '@/components/ui/use-toast';
 
 interface StoreManagementProps {
   stores: any[];
   isAdmin: boolean;
+  canDelete: boolean;
+  onDeleteStore: (storeId: string, storeName: string) => void;
+  deletingStoreFor: string | null;
 }
 
-export const StoreManagement: React.FC<StoreManagementProps> = ({ stores, isAdmin }) => {
+export const StoreManagement: React.FC<StoreManagementProps> = ({ stores, isAdmin, canDelete, onDeleteStore, deletingStoreFor }) => {
   const { user } = useAuth();
   const [expandedStore, setExpandedStore] = useState<string | null>(null);
   const [storeDetails, setStoreDetails] = useState<Record<string, any>>({});
@@ -87,27 +90,42 @@ export const StoreManagement: React.FC<StoreManagementProps> = ({ stores, isAdmi
         return (
           <div key={store.id} className="bg-gray-800/30 border border-gray-700 rounded-lg overflow-hidden">
             {/* Store Header */}
-            <button
-              onClick={() => handleExpandStore(store.id)}
-              className="w-full px-6 py-4 flex items-center justify-between hover:bg-gray-700/50 transition-colors"
-            >
-              <div className="flex items-center gap-4 flex-1">
-                <div>
-                  <p className="text-white font-semibold">{store.name}</p>
-                  <p className="text-sm text-gray-400">{store.email || 'No email'}</p>
+            <div className="flex items-center gap-3 px-4 py-3 hover:bg-gray-700/30 sm:px-6">
+              <button
+                type="button"
+                aria-expanded={isExpanded}
+                onClick={() => handleExpandStore(store.id)}
+                className="flex min-w-0 flex-1 items-center justify-between gap-3 text-left"
+              >
+                <div className="flex min-w-0 flex-1 items-center gap-4">
+                  <div className="min-w-0">
+                    <p className="truncate font-semibold text-white">{store.name}</p>
+                    <p className="truncate text-sm text-gray-400">{store.email || 'No email'}</p>
+                  </div>
+                  <span className={`ml-auto shrink-0 rounded px-3 py-1 text-xs font-semibold ${
+                    store.is_active ? 'bg-green-500/20 text-green-400' : 'bg-gray-700/50 text-gray-400'
+                  }`}>
+                    {store.is_active ? 'Active' : 'Inactive'}
+                  </span>
                 </div>
-                <span className={`px-3 py-1 rounded text-xs font-semibold ml-auto ${
-                  store.is_active ? 'bg-green-500/20 text-green-400' : 'bg-gray-700/50 text-gray-400'
-                }`}>
-                  {store.is_active ? 'Active' : 'Inactive'}
-                </span>
-              </div>
-              {isExpanded ? (
-                <ChevronUp className="w-5 h-5 text-gray-400" />
-              ) : (
-                <ChevronDown className="w-5 h-5 text-gray-400" />
+                {isExpanded ? (
+                  <ChevronUp className="h-5 w-5 shrink-0 text-gray-400" />
+                ) : (
+                  <ChevronDown className="h-5 w-5 shrink-0 text-gray-400" />
+                )}
+              </button>
+              {canDelete && (
+                <button
+                  type="button"
+                  onClick={() => onDeleteStore(store.id, store.name)}
+                  disabled={deletingStoreFor === store.id}
+                  className="inline-flex shrink-0 items-center gap-1.5 rounded bg-red-500/15 px-2.5 py-2 text-xs font-medium text-red-300 transition-colors hover:bg-red-500/25 disabled:opacity-50 sm:px-3"
+                >
+                  <Trash2 className="h-4 w-4" />
+                  <span className="hidden sm:inline">{deletingStoreFor === store.id ? 'Deleting...' : 'Delete'}</span>
+                </button>
               )}
-            </button>
+            </div>
 
             {/* Store Details */}
             {isExpanded && (

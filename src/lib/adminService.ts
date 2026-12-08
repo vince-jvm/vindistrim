@@ -123,7 +123,9 @@ export const isUserAdmin = async (userId: string, userEmail?: string | null): Pr
       .single();
 
     if (error) return false;
-    return data?.is_admin === true || data?.role === 'admin';
+    const adminFlag = String(data?.is_admin ?? '').toLowerCase();
+    return ['true', 't', '1'].includes(adminFlag)
+      || ['admin', 'super_admin', 'super'].includes(String(data?.role ?? '').toLowerCase());
   } catch {
     return false;
   }
@@ -555,23 +557,56 @@ export const getAllTVChannels = async () => {
   }
 };
 
-export const deleteTVChannelByAdmin = async (channelId: string, adminId: string): Promise<boolean> => {
+export const getAllInteractiveServiceRooms = async (adminId: string) => {
   try {
     const admin = await isUserAdmin(adminId);
-    if (!admin) throw new Error('Only admins can delete channels');
+    if (!admin) throw new Error('Only platform admins can view rooms.');
 
-    const { error } = await supabase
-      .from('tv_channels')
-      .delete()
-      .eq('id', channelId);
+    const { data, error } = await supabase
+      .from('interactive_service_rooms')
+      .select('id, room_code, title, host_name, host_email, is_active, is_permanent, participant_count, created_at')
+      .order('created_at', { ascending: false });
 
     if (error) throw error;
-    return true;
+    return data || [];
   } catch (err) {
-    console.error('Error deleting TV channel:', err);
-    return false;
+    console.error('Error getting interactive service rooms:', err);
+    throw err;
   }
 };
+
+const deleteAdminRecord = async (
+  functionName: string,
+  parameterName: string,
+  recordId: string,
+  adminId: string,
+  entityName: string
+): Promise<{ success: boolean; message: string }> => {
+  try {
+    const admin = await isUserAdmin(adminId);
+    if (!admin) return { success: false, message: 'Only platform admins can delete records.' };
+
+    const { data, error } = await supabase.rpc(functionName, { [parameterName]: recordId });
+    if (error) throw error;
+    if (data !== true) return { success: false, message: `${entityName} was not found or was already deleted.` };
+    return { success: true, message: `${entityName} deleted.` };
+  } catch (err) {
+    console.error(`Error deleting ${entityName.toLowerCase()}:`, err);
+    const message = err && typeof err === 'object' && 'message' in err && typeof err.message === 'string'
+      ? err.message
+      : `Failed to delete ${entityName.toLowerCase()}.`;
+    return { success: false, message };
+  }
+};
+
+export const deleteStoreByAdmin = (storeId: string, adminId: string) =>
+  deleteAdminRecord('admin_delete_store', 'p_store_id', storeId, adminId, 'Store');
+
+export const deleteTVChannelByAdmin = (channelId: string, adminId: string) =>
+  deleteAdminRecord('admin_delete_tv_channel', 'p_channel_id', channelId, adminId, 'TV channel');
+
+export const deleteInteractiveServiceRoomByAdmin = (roomId: string, adminId: string) =>
+  deleteAdminRecord('admin_delete_interactive_service_room', 'p_room_id', roomId, adminId, 'Room');
 
 // Get all orders
 export const getAllOrders = async () => {

@@ -242,6 +242,8 @@ const AppLayout: React.FC = () => {
         return (<ProtectedRoute requiredRole="admin"><AdminPanelEnhanced initialTab="stores" /></ProtectedRoute>);
       case 'admin-channels':
         return (<ProtectedRoute requiredRole="admin"><AdminPanelEnhanced initialTab="channels" /></ProtectedRoute>);
+      case 'admin-rooms':
+        return (<ProtectedRoute requiredRole="admin"><AdminPanelEnhanced initialTab="rooms" /></ProtectedRoute>);
       case 'admin-orders':
         return (<ProtectedRoute requiredRole="admin"><AdminPanelEnhanced initialTab="orders" /></ProtectedRoute>);
       case 'admin-payments':

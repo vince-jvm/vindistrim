@@ -23,6 +23,10 @@ import {
   unsubscribeFromPush,
 } from '@/lib/push-notifications';
 
+const hasPlatformAdminAccess = (profile: { role: string; is_admin?: boolean } | null) =>
+  ['true', 't', '1'].includes(String(profile?.is_admin ?? '').toLowerCase())
+  || ['admin', 'super_admin', 'super'].includes(profile?.role || '');
+
 // Items shown in the TOP navbar (desktop only - limited set)
 const topNavItems: { label: string; view: ViewType; icon: React.ReactNode; matches?: ViewType[] }[] = [
   { label: 'Home', view: 'home', icon: <Home className="w-4 h-4" /> },
@@ -86,6 +90,7 @@ const sidebarGroups: { title: string; items: { label: string; view: ViewType; ic
       { label: 'Subscriptions', view: 'admin-subscriptions', icon: <Crown className="w-4 h-4" />, protected: true, requiredRole: 'admin' },
       { label: 'Stores', view: 'admin-stores', icon: <Package className="w-4 h-4" />, protected: true, requiredRole: 'admin' },
       { label: 'TV Channels', view: 'admin-channels', icon: <Tv className="w-4 h-4" />, protected: true, requiredRole: 'admin' },
+      { label: 'Rooms', view: 'admin-rooms', icon: <Video className="w-4 h-4" />, protected: true, requiredRole: 'admin' },
       { label: 'Orders', view: 'admin-orders', icon: <ClipboardList className="w-4 h-4" />, protected: true, requiredRole: 'admin' },
       { label: 'Payments', view: 'admin-payments', icon: <CreditCard className="w-4 h-4" />, protected: true, requiredRole: 'admin' },
       { label: 'Donations', view: 'admin-donations', icon: <Heart className="w-4 h-4" />, protected: true, requiredRole: 'admin' },
@@ -523,7 +528,7 @@ const Navbar: React.FC = () => {
 
   const canSeeGroup = (group: typeof sidebarGroups[0]) => {
     if (group.title === 'Admin') {
-      return isAuthenticated && (profile?.role === 'admin' || profile?.is_admin === true);
+      return isAuthenticated && hasPlatformAdminAccess(profile);
     }
     if (group.title === 'My Account') {
       return isAuthenticated;
@@ -1067,9 +1072,9 @@ const Navbar: React.FC = () => {
                   className={`space-y-0.5 ${group.title === 'Admin' ? 'ml-2 border-l border-gray-800 pl-2' : ''}`}
                 >
                   {group.items.filter(item => {
-                    if (item.requiredRole === 'admin' && profile?.role !== 'admin' && profile?.is_admin !== true) return false;
-                    if (item.requiredRole === 'teacher' && profile?.role !== 'teacher' && profile?.role !== 'admin') return false;
-                    if (item.requiredRole === 'student' && profile?.role !== 'student' && profile?.role !== 'admin') return false;
+                    if (item.requiredRole === 'admin' && !hasPlatformAdminAccess(profile)) return false;
+                    if (item.requiredRole === 'teacher' && profile?.role !== 'teacher' && !hasPlatformAdminAccess(profile)) return false;
+                    if (item.requiredRole === 'student' && profile?.role !== 'student' && !hasPlatformAdminAccess(profile)) return false;
                     return true;
                   }).map((item) => {
                     const isLockedByPlan = !!item.requiredPlan && !canAccessPlan(item.requiredPlan);

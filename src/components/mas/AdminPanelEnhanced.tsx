@@ -12,7 +12,9 @@ import {
   removeAdminPrivilege,
   adminResetUserPassword,
   adminDeleteUserAccount,
+  deleteStoreByAdmin,
   deleteTVChannelByAdmin,
+  deleteInteractiveServiceRoomByAdmin,
   approveSubscription,
   rejectSubscription,
   setUserSubscriptionByAdmin,
@@ -22,6 +24,7 @@ import {
   getAllUsers,
   getAllStores,
   getAllTVChannels,
+  getAllInteractiveServiceRooms,
   getAllOrders,
   getAllPayments,
   SUBSCRIPTION_PLANS,
@@ -36,7 +39,7 @@ import {
   ShoppingBag, Crown, Lock, AlertTriangle, Download,
   Plus, ChevronRight, Calendar, User, Mail, Phone, TrendingUp, BarChart3,
   Cpu, HardDrive, Database, Globe, Activity, LogOut, CheckCircle, FileText,
-  AlertCircle, Upload
+  AlertCircle, Upload, Video
 } from 'lucide-react';
 import { toast } from '@/components/ui/use-toast';
 import { DEFAULT_BRANDING, fetchBrandingSettings, updateBrandingSettings, uploadBrandingLogo, type BrandingSettings } from '@/lib/branding';
@@ -52,6 +55,17 @@ interface UserWithSub {
   is_admin?: boolean;
   created_at: string;
   subscription_ends_at?: string;
+}
+
+interface AdminRoom {
+  id: string;
+  room_code: string;
+  title: string | null;
+  host_name: string | null;
+  host_email: string | null;
+  is_active: boolean;
+  is_permanent: boolean;
+  participant_count: number | null;
 }
 
 type DocumentType = 'invoice' | 'quotation';
@@ -669,7 +683,7 @@ const AdminBillingWorkspace: React.FC = () => {
   );
 };
 
-export type AdminPanelTab = 'dashboard' | 'education' | 'users' | 'ad-usage' | 'stores' | 'channels' | 'orders' | 'payments' | 'subscriptions' | 'security' | 'billing' | 'branding' | 'privacy-policy';
+export type AdminPanelTab = 'dashboard' | 'education' | 'users' | 'ad-usage' | 'stores' | 'channels' | 'rooms' | 'orders' | 'payments' | 'subscriptions' | 'security' | 'billing' | 'branding' | 'privacy-policy';
 
 interface AdminPanelEnhancedProps {
   initialTab?: AdminPanelTab;
@@ -678,6 +692,7 @@ interface AdminPanelEnhancedProps {
 const AdminPanelEnhanced: React.FC<AdminPanelEnhancedProps> = ({ initialTab = 'dashboard' }) => {
   const { user, profile } = useAuth();
   const [isAdmin, setIsAdmin] = useState(false);
+  const isSuperAdmin = profile?.role === 'super_admin' || profile?.role === 'super';
   const [activeTab, setActiveTab] = useState<AdminPanelTab>(initialTab);
   const [branding, setBranding] = useState<BrandingSettings>(DEFAULT_BRANDING);
   const [savingBranding, setSavingBranding] = useState(false);
@@ -687,6 +702,7 @@ const AdminPanelEnhanced: React.FC<AdminPanelEnhancedProps> = ({ initialTab = 'd
   const [users, setUsers] = useState<UserWithSub[]>([]);
   const [stores, setStores] = useState<any[]>([]);
   const [channels, setChannels] = useState<any[]>([]);
+  const [rooms, setRooms] = useState<AdminRoom[]>([]);
   const [orders, setOrders] = useState<any[]>([]);
   const [payments, setPayments] = useState<any[]>([]);
   const [pendingSubscriptions, setPendingSubscriptions] = useState<any[]>([]);
@@ -705,6 +721,8 @@ const AdminPanelEnhanced: React.FC<AdminPanelEnhancedProps> = ({ initialTab = 'd
   const [resettingPasswordFor, setResettingPasswordFor] = useState<string | null>(null);
   const [deletingUserFor, setDeletingUserFor] = useState<string | null>(null);
   const [deletingChannelFor, setDeletingChannelFor] = useState<string | null>(null);
+  const [deletingStoreFor, setDeletingStoreFor] = useState<string | null>(null);
+  const [deletingRoomFor, setDeletingRoomFor] = useState<string | null>(null);
 
   // Password change state
   const [currentPassword, setCurrentPassword] = useState('');
@@ -727,12 +745,14 @@ const AdminPanelEnhanced: React.FC<AdminPanelEnhancedProps> = ({ initialTab = 'd
 
   // Fetch all data
   const fetchAllData = async () => {
+    if (!user?.id) return;
     setLoading(true);
     try {
-      const [usersData, storesData, channelsData, ordersData, paymentsData, subsData] = await Promise.all([
+      const [usersData, storesData, channelsData, roomsData, ordersData, paymentsData, subsData] = await Promise.all([
         getAllUsers(),
         getAllStores(),
         getAllTVChannels(),
+        getAllInteractiveServiceRooms(user.id),
         getAllOrders(),
         getAllPayments(),
         getPendingSubscriptionRequests(),
@@ -741,6 +761,7 @@ const AdminPanelEnhanced: React.FC<AdminPanelEnhancedProps> = ({ initialTab = 'd
       setUsers(usersData);
       setStores(storesData);
       setChannels(channelsData);
+      setRooms(roomsData);
       setOrders(ordersData);
       setPayments(paymentsData);
       setPendingSubscriptions(subsData);
@@ -892,19 +913,50 @@ const AdminPanelEnhanced: React.FC<AdminPanelEnhancedProps> = ({ initialTab = 'd
     setDeletingUserFor(null);
   };
 
+  const handleDeleteStore = async (storeId: string, storeName: string) => {
+    if (!user?.id) return;
+    if (!window.confirm(`Permanently delete "${storeName}" and its product catalog and store settings? Order history will be retained. This cannot be undone.`)) return;
+
+    setDeletingStoreFor(storeId);
+    const result = await deleteStoreByAdmin(storeId, user.id);
+    if (result.success) {
+      toast({ title: 'Store Deleted', description: `${storeName} was permanently removed.` });
+      void fetchAllData();
+    } else {
+      toast({ title: 'Could not delete store', description: result.message, variant: 'destructive' });
+    }
+    setDeletingStoreFor(null);
+  };
+
   const handleDeleteChannel = async (channelId: string, channelName: string) => {
     if (!user?.id) return;
-    if (!window.confirm(`Delete TV channel "${channelName}"?`)) return;
+    if (!window.confirm(`Permanently delete TV channel "${channelName}" and its associated videos, playlists, ads, and subscriptions? This cannot be undone.`)) return;
 
     setDeletingChannelFor(channelId);
-    const success = await deleteTVChannelByAdmin(channelId, user.id);
-    if (success) {
-      toast({ title: 'Channel Deleted', description: `${channelName} was removed.` });
-      fetchAllData();
+    const result = await deleteTVChannelByAdmin(channelId, user.id);
+    if (result.success) {
+      toast({ title: 'Channel Deleted', description: `${channelName} was permanently removed.` });
+      void fetchAllData();
     } else {
-      toast({ title: 'Error', description: 'Failed to delete TV channel', variant: 'destructive' });
+      toast({ title: 'Could not delete channel', description: result.message, variant: 'destructive' });
     }
     setDeletingChannelFor(null);
+  };
+
+  const handleDeleteRoom = async (room: AdminRoom) => {
+    if (!user?.id) return;
+    const roomName = room.title || room.room_code;
+    if (!window.confirm(`Permanently delete room "${roomName}" (${room.room_code}), including its chat, bans, prayer requests, subscriptions, and class links? This cannot be undone.`)) return;
+
+    setDeletingRoomFor(room.id);
+    const result = await deleteInteractiveServiceRoomByAdmin(room.id, user.id);
+    if (result.success) {
+      toast({ title: 'Room Deleted', description: `${roomName} was permanently removed.` });
+      void fetchAllData();
+    } else {
+      toast({ title: 'Could not delete room', description: result.message, variant: 'destructive' });
+    }
+    setDeletingRoomFor(null);
   };
 
   const handleChangeAdminPassword = async () => {
@@ -979,7 +1031,7 @@ const AdminPanelEnhanced: React.FC<AdminPanelEnhancedProps> = ({ initialTab = 'd
               <Shield className="w-8 h-8 text-red-400" />
               Admin Control Panel
             </h1>
-            <p className="text-sm text-gray-400 mt-1">Manage users, subscriptions, donations, stores, channels, and payments</p>
+            <p className="text-sm text-gray-400 mt-1">Manage users, subscriptions, donations, stores, channels, rooms, and payments</p>
           </div>
           <button
             onClick={() => { fetchAllData(); toast({ title: 'Refreshed' }); }}
@@ -1233,7 +1285,13 @@ const AdminPanelEnhanced: React.FC<AdminPanelEnhancedProps> = ({ initialTab = 'd
         {/* Stores Tab */}
         {activeTab === 'stores' && (
           <div>
-            <StoreManagement stores={stores} isAdmin={isAdmin} />
+            <StoreManagement
+              stores={stores}
+              isAdmin={isAdmin}
+              canDelete={isSuperAdmin}
+              onDeleteStore={handleDeleteStore}
+              deletingStoreFor={deletingStoreFor}
+            />
           </div>
         )}
 
@@ -1247,7 +1305,7 @@ const AdminPanelEnhanced: React.FC<AdminPanelEnhancedProps> = ({ initialTab = 'd
                   <th className="px-6 py-3 text-left text-sm font-semibold text-gray-300">Owner</th>
                   <th className="px-6 py-3 text-left text-sm font-semibold text-gray-300">Sport Type</th>
                   <th className="px-6 py-3 text-left text-sm font-semibold text-gray-300">Status</th>
-                  <th className="px-6 py-3 text-left text-sm font-semibold text-gray-300">Actions</th>
+                  {isSuperAdmin && <th className="px-6 py-3 text-left text-sm font-semibold text-gray-300">Actions</th>}
                 </tr>
               </thead>
               <tbody className="divide-y divide-gray-800">
@@ -1263,19 +1321,79 @@ const AdminPanelEnhanced: React.FC<AdminPanelEnhancedProps> = ({ initialTab = 'd
                         {channel.is_active ? 'Active' : 'Inactive'}
                       </span>
                     </td>
-                    <td className="px-6 py-4 text-sm">
-                      <button
-                        onClick={() => handleDeleteChannel(channel.id, channel.name)}
-                        disabled={deletingChannelFor === channel.id}
-                        className="px-2 py-1 rounded bg-red-500/15 text-red-300 hover:bg-red-500/25 text-xs font-medium transition-colors disabled:opacity-50"
-                      >
-                        {deletingChannelFor === channel.id ? 'Deleting...' : 'Delete Channel'}
-                      </button>
-                    </td>
+                    {isSuperAdmin && (
+                      <td className="px-6 py-4 text-sm">
+                        <button
+                          onClick={() => handleDeleteChannel(channel.id, channel.name)}
+                          disabled={deletingChannelFor === channel.id}
+                          className="px-2 py-1 rounded bg-red-500/15 text-red-300 hover:bg-red-500/25 text-xs font-medium transition-colors disabled:opacity-50"
+                        >
+                          {deletingChannelFor === channel.id ? 'Deleting...' : 'Delete Channel'}
+                        </button>
+                      </td>
+                    )}
                   </tr>
                 ))}
               </tbody>
             </table>
+          </div>
+        )}
+
+        {activeTab === 'rooms' && (
+          <div className="overflow-hidden rounded-xl border border-gray-800 bg-gray-900">
+            <div className="border-b border-gray-800 px-5 py-4">
+              <h2 className="text-lg font-semibold text-white">Service Rooms</h2>
+              <p className="mt-1 text-sm text-gray-400">Manage and permanently remove live and permanent rooms.</p>
+            </div>
+            <div className="overflow-x-auto">
+              <table className="w-full min-w-[720px]">
+                <thead>
+                  <tr className="border-b border-gray-800 bg-gray-800/50">
+                    <th className="px-5 py-3 text-left text-sm font-semibold text-gray-300">Room</th>
+                    <th className="px-5 py-3 text-left text-sm font-semibold text-gray-300">Host</th>
+                    <th className="px-5 py-3 text-left text-sm font-semibold text-gray-300">Type</th>
+                    <th className="px-5 py-3 text-left text-sm font-semibold text-gray-300">Status</th>
+                    <th className="px-5 py-3 text-left text-sm font-semibold text-gray-300">Participants</th>
+                    <th className="px-5 py-3 text-left text-sm font-semibold text-gray-300">Actions</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-gray-800">
+                  {rooms.map((room) => (
+                    <tr key={room.id} className="hover:bg-gray-800/50">
+                      <td className="px-5 py-4">
+                        <p className="font-medium text-white">{room.title || 'Untitled room'}</p>
+                        <p className="mt-1 font-mono text-xs text-gray-500">{room.room_code}</p>
+                      </td>
+                      <td className="px-5 py-4 text-sm text-gray-400">{room.host_name || room.host_email || 'Unknown'}</td>
+                      <td className="px-5 py-4 text-sm text-gray-300">{room.is_permanent ? 'Permanent' : 'Live'}</td>
+                      <td className="px-5 py-4 text-sm">
+                        <span className={room.is_active ? 'text-emerald-400' : 'text-gray-500'}>
+                          {room.is_active ? 'Active' : 'Inactive'}
+                        </span>
+                      </td>
+                      <td className="px-5 py-4 text-sm text-gray-300">{room.participant_count ?? 0}</td>
+                      <td className="px-5 py-4">
+                        {isSuperAdmin && (
+                          <button
+                            onClick={() => void handleDeleteRoom(room)}
+                            disabled={deletingRoomFor === room.id}
+                            className="inline-flex items-center gap-1.5 rounded bg-red-500/15 px-2.5 py-1.5 text-xs font-medium text-red-300 transition-colors hover:bg-red-500/25 disabled:opacity-50"
+                          >
+                            <Trash2 className="h-3.5 w-3.5" />
+                            {deletingRoomFor === room.id ? 'Deleting...' : 'Delete Room'}
+                          </button>
+                        )}
+                      </td>
+                    </tr>
+                  ))}
+                  {rooms.length === 0 && (
+                    <tr>
+                      <td colSpan={6} className="px-5 py-12 text-center text-sm text-gray-400">No rooms found.</td>
+                    </tr>
+                  )}
+                </tbody>
+              </table>
+            </div>
           </div>
         )}
 
