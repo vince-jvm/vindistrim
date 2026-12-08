@@ -13,6 +13,7 @@ import { toast } from '@/components/ui/use-toast';
 import { buildMarketingPrompt, parseMarketingResponse } from '@/lib/marketingAssistant';
 import { CURRENCIES, formatMinorUnits } from '@/lib/currency';
 import { parsePriceToMinorUnits } from '@/lib/marketplace';
+import { marketingSocial } from '@/services/marketingSocial';
 
 type OrderStatus = 'all' | 'pending' | 'paid' | 'shipped' | 'delivered' | 'cancelled' | 'refunded';
 type AdminTab = 'orders' | 'products' | 'add-product' | 'marketing';
@@ -557,6 +558,46 @@ const EStoreAdmin: React.FC = () => {
             // Insert new variant
             await supabase.from('ecom_product_variants').insert(variantData);
           }
+        }
+      }
+
+      if (!editingProduct && productId) {
+        try {
+          const { data: usersToNotify } = await supabase.from('users').select('id').limit(50);
+          if (usersToNotify && usersToNotify.length > 0) {
+            const newProductNotifs = usersToNotify
+              .filter(u => u.id !== profile?.id)
+              .map(u => ({
+                user_id: u.id,
+                title: `🛍️ New Arrival: ${pName.trim()}`,
+                body: `A new product has arrived in the store: ${pName.trim()} (${formatMinorUnits(priceInCents, currency)})! Check it out now.`,
+                type: 'product_new_arrival',
+                event_type: 'product_new_arrival',
+                resource_type: 'product',
+                resource_id: productId,
+                action_url: `/?view=estore&product=${encodeURIComponent(handle)}`,
+                is_read: false,
+              }));
+            if (newProductNotifs.length > 0) {
+              await supabase.from('notifications').insert(newProductNotifs);
+            }
+          }
+
+          const accountsRes = await marketingSocial.listAccounts();
+          const facebookAccounts = (accountsRes.accounts || []).filter(acc => acc.platform === 'facebook' && acc.status === 'connected');
+          if (facebookAccounts.length > 0) {
+            const accountIds = facebookAccounts.map(acc => acc.id);
+            const caption = `🛍️ New Arrival in our Store!\n\n${pName.trim()}\n${pDesc.trim() ? pDesc.trim() + '\n\n' : ''}Price: ${formatMinorUnits(priceInCents, currency)}\n\nShop now on VindiStream!`;
+            await marketingSocial.createJobs({
+              project_id: productId,
+              account_ids: accountIds,
+              captions: { facebook: caption, instagram: caption },
+              scheduled_at: new Date().toISOString(),
+              idempotency_key: `product-arrival-${productId}-${Date.now()}`,
+            });
+          }
+        } catch (arrivalErr) {
+          console.warn('Could not dispatch new product arrival notifications/social posts:', arrivalErr);
         }
       }
 

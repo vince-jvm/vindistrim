@@ -152,6 +152,67 @@ const Navbar: React.FC = () => {
     return () => clearInterval(interval);
   }, [isAuthenticated, user?.id]);
 
+  // Realtime notifications listener with 5s vibration and 3-minute reminder logic
+  useEffect(() => {
+    if (!isAuthenticated || !user?.id) return;
+
+    const channel = supabase
+      .channel(`navbar-notifications:${user.id}`)
+      .on(
+        'postgres_changes',
+        {
+          event: 'INSERT',
+          schema: 'public',
+          table: 'notifications',
+          filter: `user_id=eq.${user.id}`,
+        },
+        (payload) => {
+          const newNotif = payload.new as any;
+          setNotifList(prev => [newNotif, ...prev]);
+          setUnreadCount(prev => prev + 1);
+
+          const eventType = (newNotif.event_type || newNotif.type || '').toLowerCase();
+          if (eventType.includes('livestream') || eventType.includes('chat') || eventType.includes('call')) {
+            // Trigger 5-second vibration
+            if (typeof navigator.vibrate === 'function') {
+              navigator.vibrate(5000);
+            }
+            toast({
+              title: newNotif.title || 'New Live Alert',
+              description: newNotif.body || newNotif.message || 'Check your notifications.',
+            });
+
+            // 3-minute reminder check for livestreams
+            if (eventType.includes('livestream')) {
+              const streamId = newNotif.resource_id;
+              setTimeout(async () => {
+                try {
+                  await supabase.from('notifications').insert({
+                    user_id: user.id,
+                    title: `⏰ Reminder: ${newNotif.title || 'Live Stream'} is still active`,
+                    body: `You haven't joined yet. Click here to join the live broadcast now!`,
+                    type: 'livestream_reminder',
+                    event_type: 'livestream_reminder',
+                    resource_type: 'stream',
+                    resource_id: streamId,
+                    action_url: newNotif.action_url,
+                    is_read: false,
+                  });
+                } catch (err) {
+                  console.error('Could not send 3-minute stream reminder notification:', err);
+                }
+              }, 180000); // 3 minutes = 180,000 ms
+            }
+          }
+        }
+      )
+      .subscribe();
+
+    return () => {
+      supabase.removeChannel(channel);
+    };
+  }, [isAuthenticated, user?.id]);
+
   // Fetch active subscription plan for account badge display
   useEffect(() => {
     if (!isAuthenticated || !user?.id) {
@@ -357,6 +418,16 @@ const Navbar: React.FC = () => {
     setUnreadCount(0);
   };
 
+  const getNotificationModuleBadge = (notification: { type?: string | null; event_type?: string | null }) => {
+    const eventType = (notification.event_type || notification.type || '').toLowerCase();
+    if (eventType.includes('order')) return { label: 'Orders', color: 'bg-amber-500/15 text-amber-300 border-amber-500/30' };
+    if (eventType.includes('product') || eventType.includes('store_')) return { label: 'Store', color: 'bg-emerald-500/15 text-emerald-300 border-emerald-500/30' };
+    if (eventType.includes('chat') || eventType.includes('room') || eventType.includes('prayer')) return { label: 'Chat & Service', color: 'bg-purple-500/15 text-purple-300 border-purple-500/30' };
+    if (eventType.includes('call')) return { label: 'Calls', color: 'bg-blue-500/15 text-blue-300 border-blue-500/30' };
+    if (eventType.includes('edu') || eventType.includes('school') || eventType.includes('assignment')) return { label: 'Education', color: 'bg-cyan-500/15 text-cyan-300 border-cyan-355/30' };
+    return { label: 'Livestream', color: 'bg-indigo-500/15 text-indigo-300 border-indigo-500/30' };
+  };
+
   const handleNotificationClick = async (notification: {
     id: string;
     is_read: boolean;
@@ -479,9 +550,9 @@ const Navbar: React.FC = () => {
               <div className="flex items-center gap-3 cursor-pointer" onClick={() => setCurrentView('home')}>
                 <div className="relative">
                   {branding.logoUrl ? (
-                    <img src={branding.logoUrl} alt={branding.appName} className="w-10 h-10 rounded-xl object-cover border border-purple-500/30" />
+                    <img src={branding.logoUrl} alt={branding.appName} className="w-10 h-10 flex-shrink-0 aspect-square rounded-xl object-cover border border-purple-500/30" />
                   ) : (
-                    <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-purple-500 to-indigo-600 flex items-center justify-center shadow-lg shadow-purple-500/25">
+                    <div className="w-10 h-10 flex-shrink-0 aspect-square rounded-xl bg-gradient-to-br from-purple-500 to-indigo-600 flex items-center justify-center shadow-lg shadow-purple-500/25">
                       <Radio className="w-5 h-5 text-white" />
                     </div>
                   )}
@@ -661,25 +732,31 @@ const Navbar: React.FC = () => {
                             No notifications yet
                           </div>
                         ) : (
-                          notifList.map((n) => (
-                            <button
-                              key={n.id}
-                              type="button"
-                              onClick={() => handleNotificationClick(n)}
-                              className={`w-full text-left px-4 py-3 border-b border-gray-800/30 last:border-0 hover:bg-white/5 ${!n.is_read ? 'bg-purple-500/5' : ''}`}
-                            >
-                              <div className="flex items-start gap-2">
-                                {!n.is_read && <span className="mt-1.5 w-1.5 h-1.5 rounded-full bg-purple-400 flex-shrink-0" />}
-                                <div className="flex-1 min-w-0">
-                                  <p className={`text-xs font-medium truncate ${!n.is_read ? 'text-white' : 'text-gray-300'}`}>{n.title}</p>
-                                  {(n.body || n.message) && <p className="text-[11px] text-gray-500 mt-0.5 line-clamp-2">{n.body || n.message}</p>}
-                                  <p className="text-[10px] text-gray-600 mt-1">
-                                    {new Date(n.created_at).toLocaleDateString(undefined, { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' })}
-                                  </p>
+                          notifList.map((n) => {
+                            const badge = getNotificationModuleBadge(n);
+                            return (
+                              <button
+                                key={n.id}
+                                type="button"
+                                onClick={() => handleNotificationClick(n)}
+                                className={`w-full text-left px-4 py-3 border-b border-gray-800/30 last:border-0 hover:bg-white/5 ${!n.is_read ? 'bg-purple-500/5' : ''}`}
+                              >
+                                <div className="flex items-start gap-2">
+                                  {!n.is_read && <span className="mt-1.5 w-1.5 h-1.5 rounded-full bg-purple-400 flex-shrink-0" />}
+                                  <div className="flex-1 min-w-0">
+                                    <div className="flex items-center justify-between gap-2 mb-1">
+                                      <p className={`text-xs font-medium truncate ${!n.is_read ? 'text-white' : 'text-gray-300'}`}>{n.title}</p>
+                                      <span className={`text-[9px] px-1.5 py-0.5 rounded border flex-shrink-0 font-medium ${badge.color}`}>{badge.label}</span>
+                                    </div>
+                                    {(n.body || n.message) && <p className="text-[11px] text-gray-500 mt-0.5 line-clamp-2">{n.body || n.message}</p>}
+                                    <p className="text-[10px] text-gray-600 mt-1">
+                                      {new Date(n.created_at).toLocaleDateString(undefined, { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' })}
+                                    </p>
+                                  </div>
                                 </div>
-                              </div>
-                            </button>
-                          ))
+                              </button>
+                            );
+                          })
                         )}
                       </div>
                     </div>
@@ -920,9 +997,9 @@ const Navbar: React.FC = () => {
         <div className="flex items-center justify-between px-5 h-16 border-b border-gray-800/50">
           <div className="flex items-center gap-3 cursor-pointer" onClick={() => { setCurrentView('home'); toggleSidebar(); }}>
             {branding.logoUrl ? (
-              <img src={branding.logoUrl} alt={branding.appName} className="w-9 h-9 rounded-xl object-cover border border-purple-500/30" />
+              <img src={branding.logoUrl} alt={branding.appName} className="w-9 h-9 flex-shrink-0 aspect-square rounded-xl object-cover border border-purple-500/30" />
             ) : (
-              <div className="w-9 h-9 rounded-xl bg-gradient-to-br from-purple-500 to-indigo-600 flex items-center justify-center">
+              <div className="w-9 h-9 flex-shrink-0 aspect-square rounded-xl bg-gradient-to-br from-purple-500 to-indigo-600 flex items-center justify-center">
                 <Radio className="w-4 h-4 text-white" />
               </div>
             )}

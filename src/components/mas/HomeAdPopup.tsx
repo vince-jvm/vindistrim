@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { supabase } from '@/lib/supabase';
-import { ExternalLink, Megaphone, Timer } from 'lucide-react';
+import { ExternalLink, Megaphone, Timer, X } from 'lucide-react';
 
 interface HomeAd {
   id: string;
@@ -166,12 +166,12 @@ const HomeAdPopup: React.FC = () => {
   if (loading || !activeAd || !isVisible) return null;
 
   return (
-    <div className="fixed right-2 sm:right-4 bottom-20 sm:bottom-24 z-40 w-[88vw] max-w-[340px] animate-in slide-in-from-right-8 duration-500">
+    <div className="fixed right-3 sm:right-4 bottom-20 sm:bottom-24 z-40 w-[78vw] max-w-[280px] sm:w-[88vw] sm:max-w-[340px] animate-in slide-in-from-right-8 duration-500">
       <button
         onClick={handleAdClick}
         className="group w-full rounded-2xl overflow-hidden border border-amber-400/40 bg-gray-950/95 backdrop-blur-xl shadow-2xl shadow-black/40 text-left"
       >
-        <div className="relative h-36 sm:h-40 bg-gray-900 overflow-hidden">
+        <div className="relative h-24 sm:h-40 bg-gray-900 overflow-hidden">
           {activeAd.ad_image_url ? (
             <img src={activeAd.ad_image_url} alt={activeAd.ad_title} className="w-full h-full object-cover" />
           ) : (
@@ -180,7 +180,7 @@ const HomeAdPopup: React.FC = () => {
             </div>
           )}
 
-          <div className="absolute top-2 right-2 px-2 py-1 rounded-lg bg-black/70 border border-white/10 flex items-center gap-1.5">
+          <div className="absolute top-2 right-12 px-2 py-1 rounded-lg bg-black/70 border border-white/10 flex items-center gap-1.5">
             <Timer className="w-3 h-3 text-amber-300" />
             <span className="text-[10px] font-bold text-amber-200">{countdown}s</span>
           </div>
@@ -190,13 +190,13 @@ const HomeAdPopup: React.FC = () => {
           </div>
         </div>
 
-        <div className="p-3 sm:p-4">
-          <h4 className="text-sm sm:text-base font-bold text-white leading-tight line-clamp-2">{activeAd.ad_title}</h4>
+        <div className="p-2.5 sm:p-4">
+          <h4 className="text-xs sm:text-base font-bold text-white leading-tight line-clamp-2">{activeAd.ad_title}</h4>
           {activeAd.ad_description && (
-            <p className="text-xs sm:text-sm text-gray-300 mt-1.5 line-clamp-2">{activeAd.ad_description}</p>
+            <p className="text-[11px] sm:text-sm text-gray-300 mt-1.5 line-clamp-2">{activeAd.ad_description}</p>
           )}
 
-          <div className="mt-3 flex items-center justify-between">
+          <div className="mt-2 sm:mt-3 flex items-center justify-between">
             <span className="text-[11px] text-amber-300 font-semibold truncate max-w-[70%]">
               {activeAd.advertiser_name || 'Sponsor'}
             </span>
@@ -205,6 +205,15 @@ const HomeAdPopup: React.FC = () => {
             </span>
           </div>
         </div>
+      </button>
+      <button
+        type="button"
+        aria-label="Dismiss advertisement"
+        title="Dismiss advertisement"
+        onClick={() => setIsVisible(false)}
+        className="absolute top-2 right-2 z-10 flex h-10 w-10 items-center justify-center rounded-full border border-white/20 bg-black/80 text-white shadow-lg transition-colors hover:bg-black"
+      >
+        <X className="h-5 w-5" aria-hidden="true" />
       </button>
     </div>
   );

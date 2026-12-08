@@ -78,6 +78,25 @@ function getSafeNotificationUrl(value: unknown): string | null {
 
 const App = () => {
   useEffect(() => {
+    const APP_VERSION = '3.9.0';
+    const storedVersion = localStorage.getItem('vindi_app_version');
+    const metaVersion = document.querySelector('meta[name="app-version"]')?.getAttribute('content');
+    const targetVersion = metaVersion || APP_VERSION;
+
+    if (storedVersion && storedVersion !== targetVersion) {
+      localStorage.setItem('vindi_app_version', targetVersion);
+      if ('caches' in window) {
+        caches.keys().then((names) => {
+          names.forEach((name) => caches.delete(name));
+        }).catch(() => {});
+      }
+      window.location.reload();
+    } else if (!storedVersion) {
+      localStorage.setItem('vindi_app_version', targetVersion);
+    }
+  }, []);
+
+  useEffect(() => {
     if (!Capacitor.isNativePlatform()) return;
 
     let disposed = false;

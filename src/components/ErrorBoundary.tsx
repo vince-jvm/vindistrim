@@ -7,12 +7,13 @@ interface Props {
 interface State {
   hasError: boolean;
   error: Error | null;
+  componentStack: string | null;
 }
 
 class ErrorBoundary extends Component<Props, State> {
   constructor(props: Props) {
     super(props);
-    this.state = { hasError: false, error: null };
+    this.state = { hasError: false, error: null, componentStack: null };
   }
 
   static getDerivedStateFromError(error: Error): State {
@@ -21,6 +22,7 @@ class ErrorBoundary extends Component<Props, State> {
 
   componentDidCatch(error: Error, errorInfo: ErrorInfo) {
     console.error('ErrorBoundary caught error:', error, errorInfo);
+    this.setState({ componentStack: errorInfo.componentStack || null });
     // Log to monitoring service if available
     if (window.location.hostname !== 'localhost') {
       console.error('Error details:', { error: error.toString(), componentStack: errorInfo.componentStack });
@@ -69,7 +71,8 @@ class ErrorBoundary extends Component<Props, State> {
                   borderRadius: '4px',
                   marginTop: '8px',
                 }}>
-                  {this.state.error.toString()}
+                  {this.state.error.stack || this.state.error.toString()}
+                  {this.state.componentStack && `\n\nComponent stack:${this.state.componentStack}`}
                 </code>
               </details>
             )}

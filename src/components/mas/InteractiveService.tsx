@@ -508,10 +508,6 @@ const InteractiveService: React.FC = () => {
   }, [fetchLiveRoomIds]);
 
   useEffect(() => {
-    setDashboardTab(isAuthenticated ? 'chats' : 'rooms');
-  }, [isAuthenticated]);
-
-  useEffect(() => {
     const params = new URLSearchParams(window.location.search);
     if (params.get('tab') === 'calls') {
       setDashboardTab('chats');

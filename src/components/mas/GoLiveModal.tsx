@@ -947,6 +947,37 @@ const GoLiveModal: React.FC = () => {
         console.warn('Failed to insert channel_streams row:', csErr);
       }
 
+      // Notify channel followers / subscribers when going live
+      try {
+        if (selectedChannelId) {
+          const { data: followers } = await supabase
+            .from('channel_followers')
+            .select('user_id')
+            .eq('channel_id', selectedChannelId);
+
+          if (followers && followers.length > 0) {
+            const followerNotifications = followers
+              .filter(f => f.user_id !== user?.id)
+              .map(f => ({
+                user_id: f.user_id,
+                title: `🔴 Live Now: ${streamTitle.trim()}`,
+                body: `${selectedChannel?.name || 'A channel you follow'} just went live. Join the live stream and chat now!`,
+                type: 'livestream_started',
+                event_type: 'livestream_started',
+                resource_type: 'stream',
+                resource_id: streamId,
+                action_url: `/?view=viewer&stream=${streamId}`,
+                is_read: false,
+              }));
+            if (followerNotifications.length > 0) {
+              await supabase.from('notifications').insert(followerNotifications);
+            }
+          }
+        }
+      } catch (notifyErr) {
+        console.warn('Could not notify followers:', notifyErr);
+      }
+
       setLiveStreamId(streamId);
       setIsStreaming(true);
       setSelectedCamera(selectedSource);

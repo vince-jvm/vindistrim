@@ -8,7 +8,7 @@ import { RemoteParticipant, RemoteTrack, RemoteTrackPublication, Room, RoomEvent
 import { useAuth } from '@/contexts/AuthContext';
 import { toast } from '@/components/ui/use-toast';
 import { supabase } from '@/lib/supabase';
-import { startCallRingtone } from '@/lib/call-ringtone';
+import { startCallRingtone, startOutgoingRingtone } from '@/lib/call-ringtone';
 import { isNativeMobileApp, registerMobilePushToken } from '@/lib/mobile-push';
 
 interface CallUser {
@@ -35,14 +35,14 @@ function formatCallTime(value: string): string {
 }
 
 function getErrorMessage(error: unknown, fallback: string): string {
+  if (typeof error === 'string' && error.trim()) return error.trim();
   if (error instanceof Error) return error.message;
-  if (
-    typeof error === 'object'
-    && error !== null
-    && 'message' in error
-    && typeof error.message === 'string'
-  ) {
-    return error.message;
+  if (typeof error === 'object' && error !== null) {
+    const details = ['message', 'details', 'hint', 'code', 'error'].flatMap((key) => {
+      const value = Reflect.get(error, key);
+      return typeof value === 'string' && value.trim() ? [value.trim()] : [];
+    });
+    if (details.length > 0) return [...new Set(details)].join(' · ');
   }
   return fallback;
 }
@@ -254,6 +254,8 @@ const DirectCalls: React.FC<{ isOpen: boolean }> = ({ isOpen }) => {
   );
   const ringingCallId = incomingCalls[0]?.id;
 
+  const outgoingCallId = outgoingCalls[0]?.id;
+
   useEffect(() => {
     if (!ringingCallId) return;
     let disposed = false;
@@ -273,6 +275,24 @@ const DirectCalls: React.FC<{ isOpen: boolean }> = ({ isOpen }) => {
       if (typeof navigator.vibrate === 'function') navigator.vibrate(0);
     };
   }, [ringingCallId]);
+
+  useEffect(() => {
+    if (!outgoingCallId) return;
+    let disposed = false;
+    let stopRingtone = () => {};
+
+    void startOutgoingRingtone().then((stop) => {
+      if (disposed) stop();
+      else stopRingtone = stop;
+    }).catch((error: unknown) => {
+      console.error('Could not play the outgoing-call ringtone:', error);
+    });
+
+    return () => {
+      disposed = true;
+      stopRingtone();
+    };
+  }, [outgoingCallId]);
 
   const disconnect = useCallback(async () => {
     const room = roomRef.current;
