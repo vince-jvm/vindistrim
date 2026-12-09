@@ -7,6 +7,7 @@ import { normalizeSubscriptionPlan } from '@/lib/adminService';
 import { useSubscriptionAccess } from '@/hooks/useSubscriptionAccess';
 import { toast } from '@/components/ui/use-toast';
 import { useNetwork } from '@/hooks/useNetwork';
+import FacebookNotificationChannels from '@/components/mas/FacebookNotificationChannels';
 import {
   clearOfflineReadCache,
   getOfflineStorageSummary,
@@ -697,6 +698,7 @@ const AccountSettings: React.FC = () => {
                     {savingProfile ? 'Saving...' : 'Save Profile'}
                   </button>
                 </div>
+
               </div>
             )}
 
@@ -924,6 +926,8 @@ const AccountSettings: React.FC = () => {
                     {savingNotifs ? 'Saving...' : 'Save Notification Preferences'}
                   </button>
                 </div>
+
+                <FacebookNotificationChannels />
               </div>
             )}
 

@@ -68,6 +68,51 @@ const oauthConfig = () => {
   if (redirect.protocol !== 'https:' && redirect.hostname !== 'localhost') throw new Error('META_OAUTH_REDIRECT_URI must use HTTPS.');
   return { appId, appSecret, redirectUri: redirect.toString() };
 };
+const exchangeMetaCode = async (code: string, includeInstagram: boolean): Promise<DiscoveredAccount[]> => {
+  const { appId, appSecret, redirectUri } = oauthConfig();
+  const shortParams = new URLSearchParams({ client_id: appId, client_secret: appSecret, redirect_uri: redirectUri, code });
+  const shortResponse = await fetch(`${GRAPH}/${graphVersion()}/oauth/access_token`, {
+    method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body: shortParams,
+    signal: AbortSignal.timeout(20000),
+  });
+  const shortToken = await shortResponse.json().catch(() => ({}));
+  if (!shortResponse.ok || typeof shortToken.access_token !== 'string') throw new Error(text(shortToken.error?.message, 500) || 'Meta OAuth code exchange failed.');
+  const longParams = new URLSearchParams({ grant_type: 'fb_exchange_token', client_id: appId, client_secret: appSecret, fb_exchange_token: shortToken.access_token });
+  const longResponse = await fetch(`${GRAPH}/${graphVersion()}/oauth/access_token`, {
+    method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body: longParams,
+    signal: AbortSignal.timeout(20000),
+  });
+  const longToken = await longResponse.json().catch(() => ({}));
+  if (!longResponse.ok || typeof longToken.access_token !== 'string') throw new Error(text(longToken.error?.message, 500) || 'Meta long-lived token exchange failed.');
+  const permissionData = await graphRequest('me/permissions', longToken.access_token);
+  const permissions = (permissionData.data || [])
+    .filter((entry: Record<string, unknown>) => entry.status === 'granted')
+    .map((entry: Record<string, unknown>) => String(entry.permission));
+  const pageFields = includeInstagram
+    ? 'id,name,access_token,tasks,instagram_business_account{id,username}'
+    : 'id,name,access_token,tasks';
+  const pageData = await graphRequest(`me/accounts?fields=${pageFields}`, longToken.access_token);
+  const expiry = Number(longToken.expires_in || shortToken.expires_in) || 60 * 24 * 60 * 60;
+  const expiresAt = new Date(Date.now() + expiry * 1000).toISOString();
+  const discovered: DiscoveredAccount[] = [];
+  for (const page of pageData.data || []) {
+    if (!page.id || !page.access_token || !Array.isArray(page.tasks) || !page.tasks.includes('CREATE_CONTENT')) continue;
+    const pageId = String(page.id);
+    const pageToken = String(page.access_token);
+    discovered.push({
+      platform: 'facebook', external_account_id: pageId, display_name: String(page.name || 'Facebook Page'),
+      page_id: pageId, token: pageToken, expires_at: expiresAt, permissions,
+    });
+    if (includeInstagram && page.instagram_business_account?.id) {
+      discovered.push({
+        platform: 'instagram', external_account_id: String(page.instagram_business_account.id),
+        display_name: String(page.instagram_business_account.username || page.name || 'Instagram professional account'),
+        page_id: pageId, token: pageToken, expires_at: expiresAt, permissions,
+      });
+    }
+  }
+  return discovered;
+};
 const graphRequest = async (path: string, token: string, init?: RequestInit) => {
   const url = new URL(`${GRAPH}/${graphVersion()}/${path.replace(/^\/+/, '')}`);
   let response: Response;
@@ -91,14 +136,34 @@ const graphRequest = async (path: string, token: string, init?: RequestInit) => 
   }
   return body;
 };
-const assertAdmin = async (db: ReturnType<typeof createClient>, token: string) => {
+const assertAuthenticated = async (db: ReturnType<typeof createClient>, token: string) => {
   if (!token) throw authorizationError('Authentication required.', 401);
   const { data: auth, error: authError } = await db.auth.getUser(token);
   if (authError || !auth.user) throw authorizationError('Authentication required.', 401);
-  const { data: profile, error } = await db.from('users').select('role,is_admin').eq('id', auth.user.id).maybeSingle();
+  return auth.user;
+};
+
+const assertAdmin = async (db: ReturnType<typeof createClient>, token: string) => {
+  const user = await assertAuthenticated(db, token);
+  const { data: profile, error } = await db.from('users').select('role,is_admin').eq('id', user.id).maybeSingle();
   if (error) throw error;
   if (!(profile?.is_admin || ['admin', 'super_admin', 'super'].includes(profile?.role))) throw authorizationError('Admin role required.', 403);
-  return auth.user;
+  return user;
+};
+
+const assertFacebookTarget = async (
+  db: ReturnType<typeof createClient>,
+  userId: string,
+  targetType: string,
+  targetId: string,
+) => {
+  if (targetType === 'profile' && targetId === userId) return;
+  if (targetType === 'store') {
+    const { data: store, error } = await db.from('stores').select('id').eq('id', targetId).eq('user_id', userId).maybeSingle();
+    if (error) throw error;
+    if (store) return;
+  }
+  throw authorizationError('Choose your own profile or a store you own.', 403);
 };
 
 const auditSocialAction = async (
@@ -414,13 +479,237 @@ Deno.serve(async (request) => {
       return json(await processDueJobs(db));
     }
     const authorization = request.headers.get('authorization') || '';
-    let user;
+    const bearerToken = authorization.replace(/^Bearer\s+/i, '');
+    const facebookChannelActions = new Set([
+      'facebook_channel_oauth_start', 'facebook_channel_oauth_complete', 'facebook_channel_connect',
+      'facebook_channel_oauth_finish', 'facebook_channel_list', 'facebook_channel_disconnect',
+      'facebook_channel_publish',
+    ]);
+    let user: Awaited<ReturnType<typeof assertAuthenticated>>;
     try {
-      user = await assertAdmin(db, authorization.replace(/^Bearer\s+/i, ''));
+      user = facebookChannelActions.has(action)
+        ? await assertAuthenticated(db, bearerToken)
+        : await assertAdmin(db, bearerToken);
     } catch (error) {
       const status = Number((error as { httpStatus?: number })?.httpStatus);
       if (status === 401 || status === 403) return json({ error: safeError(error) }, status);
       throw error;
+    }
+    if (action === 'facebook_channel_oauth_start') {
+      const { appId, redirectUri } = oauthConfig();
+      const stateBytes = crypto.getRandomValues(new Uint8Array(32));
+      const state = bytesToBase64(stateBytes).replaceAll('+', '-').replaceAll('/', '_').replaceAll('=', '');
+      const stateHash = await hashState(state);
+      const expiresAt = new Date(Date.now() + 10 * 60_000).toISOString();
+      const { error } = await db.from('marketing_social_oauth_states').insert({
+        user_id: user.id, state_hash: stateHash, expires_at: expiresAt, purpose: 'facebook_channel',
+      });
+      if (error) throw error;
+      const params = new URLSearchParams({
+        client_id: appId, redirect_uri: redirectUri, state, response_type: 'code',
+        scope: 'pages_show_list,pages_read_engagement,pages_manage_posts',
+      });
+      return json({ authorization_url: `https://www.facebook.com/${graphVersion()}/dialog/oauth?${params}` });
+    }
+    if (action === 'facebook_channel_oauth_complete') {
+      const code = text(body.code, 4096);
+      const state = text(body.state, 256);
+      if (!code || !state) return json({ error: 'OAuth code and state are required.' }, 400);
+      const { data: oauthState, error } = await db.from('marketing_social_oauth_states')
+        .select('id,user_id,status,expires_at')
+        .eq('state_hash', await hashState(state)).eq('user_id', user.id).eq('purpose', 'facebook_channel').maybeSingle();
+      if (error) throw error;
+      if (!oauthState || oauthState.status !== 'pending' || Date.parse(oauthState.expires_at) <= Date.now()) {
+        return json({ error: 'Facebook authorization expired or was already used. Start the connection again.' }, 409);
+      }
+      const discovered = await exchangeMetaCode(code, false);
+      const facebookPages = discovered.filter((account) => account.platform === 'facebook');
+      if (!facebookPages.length) {
+        return json({ error: 'No Facebook Pages with content-creation access were found. Grant Page access and approve the requested permissions, then reconnect.' }, 409);
+      }
+      const ciphertext = await encrypt(facebookPages, oauthState.id);
+      const { data: updated, error: updateError } = await db.from('marketing_social_oauth_states')
+        .update({ status: 'exchanged', discovered_accounts_ciphertext: ciphertext })
+        .eq('id', oauthState.id).eq('status', 'pending').select('id').maybeSingle();
+      if (updateError) throw updateError;
+      if (!updated) return json({ error: 'Facebook authorization was already consumed. Start the connection again.' }, 409);
+      return json({
+        oauth_session_id: oauthState.id,
+        accounts: facebookPages.map(({ external_account_id, display_name, permissions, expires_at }) => ({
+          external_account_id, display_name, permissions, expires_at,
+        })),
+      });
+    }
+    if (action === 'facebook_channel_connect') {
+      const sessionId = text(body.oauth_session_id, 64);
+      const pageId = text(body.external_account_id, 128);
+      const targetType = text(body.target_type, 20);
+      const targetId = text(body.target_id, 64);
+      if (!sessionId || !pageId || !/^[0-9a-f-]{36}$/i.test(targetId)) {
+        return json({ error: 'Choose a Facebook Page and a valid profile or store target.' }, 400);
+      }
+      await assertFacebookTarget(db, user.id, targetType, targetId);
+      const { data: oauthState, error } = await db.from('marketing_social_oauth_states')
+        .select('id,status,expires_at,discovered_accounts_ciphertext')
+        .eq('id', sessionId).eq('user_id', user.id).eq('purpose', 'facebook_channel').eq('status', 'exchanged').maybeSingle();
+      if (error) throw error;
+      if (!oauthState || Date.parse(oauthState.expires_at) <= Date.now() || !oauthState.discovered_accounts_ciphertext) {
+        return json({ error: 'Facebook Page selection expired. Connect Facebook again.' }, 409);
+      }
+      const candidates = await decrypt<DiscoveredAccount[]>(oauthState.discovered_accounts_ciphertext, oauthState.id);
+      const candidate = candidates.find((account) => account.platform === 'facebook' && account.external_account_id === pageId);
+      if (!candidate) return json({ error: 'The selected Page was not found in this Facebook authorization.' }, 403);
+      if (!candidate.permissions.includes('pages_manage_posts')) {
+        return json({ error: 'Meta did not grant pages_manage_posts. Reconnect and approve Page publishing access.' }, 403);
+      }
+      const { data: channel, error: upsertError } = await db.from('facebook_notification_channels').upsert({
+        user_id: user.id, target_type: targetType, target_id: targetId,
+        page_id: candidate.external_account_id, page_name: candidate.display_name,
+        token_ciphertext: await encrypt(
+          { access_token: candidate.token },
+          `facebook-notification:${user.id}:${targetType}:${targetId}:${candidate.external_account_id}`,
+        ),
+        token_expires_at: candidate.expires_at, permissions: candidate.permissions,
+        status: 'connected', last_error: null, updated_at: new Date().toISOString(),
+      }, { onConflict: 'user_id,target_type,target_id,page_id' })
+        .select('id,page_id,page_name,token_expires_at,permissions,status,last_published_at,last_error')
+        .single();
+      if (upsertError) throw upsertError;
+      return json({ channel });
+    }
+    if (action === 'facebook_channel_oauth_finish') {
+      const sessionId = text(body.oauth_session_id, 64);
+      const { error } = await db.from('marketing_social_oauth_states')
+        .delete().eq('id', sessionId).eq('user_id', user.id).eq('purpose', 'facebook_channel');
+      if (error) throw error;
+      return json({ completed: true });
+    }
+    if (action === 'facebook_channel_list') {
+      const targetType = text(body.target_type, 20);
+      const targetId = text(body.target_id, 64);
+      if (!/^[0-9a-f-]{36}$/i.test(targetId)) return json({ error: 'A valid profile or store target is required.' }, 400);
+      await assertFacebookTarget(db, user.id, targetType, targetId);
+      const { data, error } = await db.from('facebook_notification_channels')
+        .select('id,page_id,page_name,status,token_expires_at,permissions,last_published_at,last_error')
+        .eq('user_id', user.id).eq('target_type', targetType).eq('target_id', targetId)
+        .neq('status', 'disconnected').order('created_at', { ascending: false });
+      if (error) throw error;
+      return json({ channels: data || [] });
+    }
+    if (action === 'facebook_channel_disconnect') {
+      const channelId = text(body.channel_id, 64);
+      const { data, error } = await db.from('facebook_notification_channels')
+        .update({ status: 'disconnected', token_ciphertext: '', last_error: null, updated_at: new Date().toISOString() })
+        .eq('id', channelId).eq('user_id', user.id).neq('status', 'disconnected')
+        .select('id,page_name').maybeSingle();
+      if (error) throw error;
+      if (!data) return json({ error: 'Facebook Page connection was not found.' }, 404);
+      return json({ disconnected: true, page_name: data.page_name });
+    }
+    if (action === 'facebook_channel_publish') {
+      const channelId = text(body.channel_id, 64);
+      const idempotencyKey = text(body.idempotency_key, 64);
+      const message = typeof body.message === 'string' ? body.message.trim() : '';
+      if (!channelId || !/^[0-9a-f-]{36}$/i.test(idempotencyKey)) {
+        return json({ error: 'Choose a Facebook Page and provide a valid request ID.' }, 400);
+      }
+      if (!message || message.length > 2200) return json({ error: 'Facebook Page updates must contain 1 to 2,200 characters.' }, 400);
+      const { data: channel, error: channelError } = await db.from('facebook_notification_channels')
+        .select('id,user_id,target_type,target_id,page_id,page_name,token_ciphertext,token_expires_at,permissions,status')
+        .eq('id', channelId).eq('user_id', user.id).maybeSingle();
+      if (channelError) throw channelError;
+      if (!channel || channel.status !== 'connected' || !channel.token_ciphertext) {
+        return json({ error: 'This Facebook Page is disconnected. Reconnect it before publishing.' }, 409);
+      }
+      await assertFacebookTarget(db, user.id, channel.target_type, channel.target_id);
+      if (channel.token_expires_at && Date.parse(channel.token_expires_at) <= Date.now()) {
+        const { error: expiryError } = await db.from('facebook_notification_channels')
+          .update({ status: 'reconnect_required', last_error: 'Facebook authorization expired.', updated_at: new Date().toISOString() })
+          .eq('id', channel.id);
+        if (expiryError) throw expiryError;
+        return json({ error: 'Facebook authorization expired. Reconnect the Page before publishing.' }, 409);
+      }
+      if (!channel.permissions.includes('pages_manage_posts')) {
+        return json({ error: 'This connection does not have Facebook Page publishing permission. Reconnect and approve pages_manage_posts.' }, 403);
+      }
+      const tokenContext = `facebook-notification:${user.id}:${channel.target_type}:${channel.target_id}:${channel.page_id}`;
+      const pageToken = (await decrypt<{ access_token: string }>(channel.token_ciphertext, tokenContext)).access_token;
+      const { data: post, error: postInsertError } = await db.from('facebook_notification_posts')
+        .insert({ channel_id: channel.id, user_id: user.id, idempotency_key: idempotencyKey, message })
+        .select('id').single();
+      if (postInsertError) {
+        if (postInsertError.code !== '23505') throw postInsertError;
+        const { data: previousPost, error: previousPostError } = await db.from('facebook_notification_posts')
+          .select('status,external_post_id,published_url,error_message')
+          .eq('user_id', user.id).eq('idempotency_key', idempotencyKey).maybeSingle();
+        if (previousPostError) throw previousPostError;
+        if (previousPost?.status === 'published') {
+          return json({ published: true, post_id: previousPost.external_post_id, published_url: previousPost.published_url, duplicate_request: true });
+        }
+        return json({
+          error: previousPost?.status === 'failed'
+            ? `This request already failed: ${previousPost.error_message || 'check the Page and retry with a new request.'}`
+            : 'The result for this request is not confirmed. Check the Facebook Page before retrying to avoid duplicate posts.',
+          result_unknown: previousPost?.status !== 'failed',
+        }, 409);
+      }
+      let result: Record<string, string>;
+      try {
+        const postParameters = new URLSearchParams({ message });
+        result = await graphRequest(`${encodeURIComponent(channel.page_id)}/feed`, pageToken, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+          body: postParameters,
+        });
+      } catch (error) {
+        const providerStatus = Number((error as { providerStatus?: number })?.providerStatus);
+        const unknown = !providerStatus || providerStatus >= 500;
+        const errorMessage = safeError(error);
+        const { error: postUpdateError } = await db.from('facebook_notification_posts')
+          .update({ status: unknown ? 'unknown' : 'failed', error_message: errorMessage, updated_at: new Date().toISOString() })
+          .eq('id', post.id);
+        if (postUpdateError) throw postUpdateError;
+        if (providerStatus === 401 || (error as { providerCode?: number })?.providerCode === 190) {
+          const { error: channelUpdateError } = await db.from('facebook_notification_channels')
+            .update({ status: 'reconnect_required', last_error: errorMessage, updated_at: new Date().toISOString() })
+            .eq('id', channel.id);
+          if (channelUpdateError) throw channelUpdateError;
+        }
+        return json({
+          error: unknown
+            ? 'Facebook did not confirm whether the Page update was published. Check the Page before trying again.'
+            : errorMessage,
+          result_unknown: unknown,
+        }, unknown ? 502 : 400);
+      }
+      const postId = result.id;
+      if (!postId) {
+        const { error: unknownError } = await db.from('facebook_notification_posts')
+          .update({ status: 'unknown', error_message: 'Facebook returned no post ID.', updated_at: new Date().toISOString() })
+          .eq('id', post.id);
+        if (unknownError) throw unknownError;
+        return json({ error: 'Facebook returned no post ID. Check the Page before retrying.', result_unknown: true }, 502);
+      }
+      let publishedUrl: string | null = null;
+      try {
+        const details = await graphRequest(`${encodeURIComponent(postId)}?fields=permalink_url`, pageToken);
+        publishedUrl = typeof details.permalink_url === 'string' ? details.permalink_url : null;
+      } catch (error) {
+        console.error('Facebook Page post was confirmed, but permalink lookup failed:', safeError(error));
+      }
+      const { error: postUpdateError } = await db.from('facebook_notification_posts')
+        .update({
+          status: 'published', external_post_id: postId, published_url: publishedUrl,
+          error_message: null, updated_at: new Date().toISOString(),
+        }).eq('id', post.id);
+      if (postUpdateError) {
+        console.error('Facebook Page post succeeded, but its history could not be updated:', safeError(postUpdateError));
+      }
+      const { error: channelUpdateError } = await db.from('facebook_notification_channels')
+        .update({ last_published_at: new Date().toISOString(), last_error: null, updated_at: new Date().toISOString() })
+        .eq('id', channel.id);
+      if (channelUpdateError) console.error('Facebook Page post succeeded, but channel status could not be updated:', safeError(channelUpdateError));
+      return json({ published: true, post_id: postId, published_url: publishedUrl });
     }
     if (action === 'oauth_start') {
       const { appId, redirectUri } = oauthConfig();
@@ -428,7 +717,7 @@ Deno.serve(async (request) => {
       const state = bytesToBase64(stateBytes).replaceAll('+', '-').replaceAll('/', '_').replaceAll('=', '');
       const stateHash = await hashState(state);
       const expiresAt = new Date(Date.now() + 10 * 60_000).toISOString();
-      const { error } = await db.from('marketing_social_oauth_states').insert({ user_id: user.id, state_hash: stateHash, expires_at: expiresAt });
+      const { error } = await db.from('marketing_social_oauth_states').insert({ user_id: user.id, state_hash: stateHash, expires_at: expiresAt, purpose: 'marketing' });
       if (error) throw error;
       const params = new URLSearchParams({
         client_id: appId, redirect_uri: redirectUri, state,
@@ -442,46 +731,10 @@ Deno.serve(async (request) => {
       const state = text(body.state, 256);
       if (!code || !state) return json({ error: 'OAuth code and state are required.' }, 400);
       const { data: oauthState, error } = await db.from('marketing_social_oauth_states')
-        .select('id,user_id,status,expires_at').eq('state_hash', await hashState(state)).eq('user_id', user.id).maybeSingle();
+        .select('id,user_id,status,expires_at').eq('state_hash', await hashState(state)).eq('user_id', user.id).eq('purpose', 'marketing').maybeSingle();
       if (error) throw error;
       if (!oauthState || oauthState.status !== 'pending' || Date.parse(oauthState.expires_at) <= Date.now()) return json({ error: 'OAuth state is expired or already used. Start account connection again.' }, 409);
-      const { appId, appSecret, redirectUri } = oauthConfig();
-      const shortParams = new URLSearchParams({ client_id: appId, client_secret: appSecret, redirect_uri: redirectUri, code });
-      const shortResponse = await fetch(`${GRAPH}/${graphVersion()}/oauth/access_token`, {
-        method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body: shortParams,
-        signal: AbortSignal.timeout(20000),
-      });
-      const shortToken = await shortResponse.json().catch(() => ({}));
-      if (!shortResponse.ok || typeof shortToken.access_token !== 'string') throw new Error(text(shortToken.error?.message, 500) || 'Meta OAuth code exchange failed.');
-      const longParams = new URLSearchParams({ grant_type: 'fb_exchange_token', client_id: appId, client_secret: appSecret, fb_exchange_token: shortToken.access_token });
-      const longResponse = await fetch(`${GRAPH}/${graphVersion()}/oauth/access_token`, {
-        method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body: longParams,
-        signal: AbortSignal.timeout(20000),
-      });
-      const longToken = await longResponse.json().catch(() => ({}));
-      if (!longResponse.ok || typeof longToken.access_token !== 'string') throw new Error(text(longToken.error?.message, 500) || 'Meta long-lived token exchange failed.');
-      const permissionData = await graphRequest('me/permissions', longToken.access_token);
-      const permissions = (permissionData.data || []).filter((entry: Record<string, unknown>) => entry.status === 'granted').map((entry: Record<string, unknown>) => String(entry.permission));
-      const pageData = await graphRequest('me/accounts?fields=id,name,access_token,tasks,instagram_business_account{id,username}', longToken.access_token);
-      const expiry = Number(longToken.expires_in || shortToken.expires_in) || 60 * 24 * 60 * 60;
-      const expiresAt = new Date(Date.now() + expiry * 1000).toISOString();
-      const discovered: DiscoveredAccount[] = [];
-      for (const page of pageData.data || []) {
-        if (!page.id || !page.access_token || !Array.isArray(page.tasks) || !page.tasks.includes('CREATE_CONTENT')) continue;
-        const pageId = String(page.id);
-        const pageToken = String(page.access_token);
-        discovered.push({
-          platform: 'facebook', external_account_id: pageId, display_name: String(page.name || 'Facebook Page'),
-          page_id: pageId, token: pageToken, expires_at: expiresAt, permissions,
-        });
-        if (page.instagram_business_account?.id) {
-          discovered.push({
-            platform: 'instagram', external_account_id: String(page.instagram_business_account.id),
-            display_name: String(page.instagram_business_account.username || page.name || 'Instagram professional account'),
-            page_id: pageId, token: pageToken, expires_at: expiresAt, permissions,
-          });
-        }
-      }
+      const discovered = await exchangeMetaCode(code, true);
       if (!discovered.length) return json({ error: 'No manageable Facebook Pages or linked Instagram professional accounts were found. Grant page access and the requested publishing permissions, then reconnect.' }, 409);
       const ciphertext = await encrypt(discovered, oauthState.id);
       const { data: updated, error: updateError } = await db.from('marketing_social_oauth_states')
@@ -523,7 +776,7 @@ Deno.serve(async (request) => {
       const accountId = text(body.external_account_id, 128);
       const { data: oauthState, error } = await db.from('marketing_social_oauth_states')
         .select('id,user_id,status,expires_at,discovered_accounts_ciphertext,connected_external_account_ids')
-        .eq('id', sessionId).eq('user_id', user.id).eq('status', 'exchanged').maybeSingle();
+        .eq('id', sessionId).eq('user_id', user.id).eq('purpose', 'marketing').eq('status', 'exchanged').maybeSingle();
       if (error) throw error;
       if (!oauthState || Date.parse(oauthState.expires_at) <= Date.now() || !oauthState.discovered_accounts_ciphertext) return json({ error: 'Account selection expired. Connect the account again.' }, 409);
       const candidates = await decrypt<DiscoveredAccount[]>(oauthState.discovered_accounts_ciphertext, oauthState.id);
@@ -562,7 +815,7 @@ Deno.serve(async (request) => {
     if (action === 'oauth_finish') {
       const sessionId = text(body.oauth_session_id, 64);
       const { error } = await db.from('marketing_social_oauth_states')
-        .delete().eq('id', sessionId).eq('user_id', user.id).eq('status', 'exchanged');
+        .delete().eq('id', sessionId).eq('user_id', user.id).eq('purpose', 'marketing').eq('status', 'exchanged');
       if (error) throw error;
       return json({ completed: true });
     }
@@ -807,6 +1060,7 @@ Deno.serve(async (request) => {
     }
     return json({ error: 'Unsupported social publishing action.' }, 400);
   } catch (error) {
-    return json({ error: safeError(error) }, 500);
+    const status = Number((error as { httpStatus?: number })?.httpStatus);
+    return json({ error: safeError(error) }, status >= 400 && status < 500 ? status : 500);
   }
 });

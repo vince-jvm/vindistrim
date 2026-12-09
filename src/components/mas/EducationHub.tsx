@@ -4,7 +4,7 @@ import { useAppContext } from '@/contexts/AppContext';
 import { schoolSupabase as supabase } from '@/lib/schoolSupabase';
 import { 
   BookOpen, Users, GraduationCap, Zap, ArrowRight, 
-  Play, Loader2, AlertCircle, CheckCircle2, User
+  Play, Loader2, CheckCircle2
 } from 'lucide-react';
 
 const EducationHub: React.FC = () => {
@@ -95,174 +95,157 @@ const EducationHub: React.FC = () => {
 
   if (loading) {
     return (
-      <div className="flex items-center justify-center min-h-screen bg-gray-950">
-        <Loader2 className="w-8 h-8 animate-spin text-blue-500" />
+      <div className="flex min-h-screen min-h-[100dvh] items-center justify-center bg-slate-50">
+        <Loader2 className="h-8 w-8 animate-spin text-indigo-600" />
       </div>
     );
   }
 
   return (
-    <div className="min-h-screen bg-gradient-to-br from-gray-950 via-slate-900 to-gray-950 p-6 md:p-12 pt-24 md:pt-32">
-      <div className="max-w-6xl mx-auto">
+    <div className="vindi-edu-hub min-h-screen bg-slate-50 px-3 pb-[calc(3rem+env(safe-area-inset-bottom))] pt-[calc(5rem+env(safe-area-inset-top))] font-sans text-slate-900 sm:px-6 sm:pt-24 md:pt-28 lg:px-8">
+      <div className="mx-auto min-w-0 max-w-6xl">
         {/* Header */}
-        <div className="mb-12">
-          <div className="flex items-center gap-3 mb-4">
-            <div className="p-2 bg-gradient-to-br from-blue-500 to-cyan-500 rounded-lg">
-              <GraduationCap className="w-8 h-8 text-white" />
-            </div>
-            <h1 className="text-5xl font-bold text-transparent bg-clip-text bg-gradient-to-r from-blue-400 via-cyan-400 to-blue-500">VindiEducation Hub</h1>
+        <section className="vindi-edu-dashboard-hero mb-8" aria-label="VindiEducation Hub">
+          <div className="vindi-edu-dashboard-hero-copy">
+            <p className="vindi-edu-dashboard-hero-eyebrow">Learn · Teach · Grow</p>
+            <h1>VindiEducation Hub</h1>
+            <p className="vindi-edu-dashboard-hero-subtitle">Your place to learn, teach, and grow together.</p>
+            <span className="vindi-edu-dashboard-hero-accent" />
           </div>
-          <p className="text-xl text-gray-400">Learn, teach, and grow together</p>
-        </div>
+          <div className="vindi-edu-dashboard-hero-art" aria-hidden="true">
+            <div className="vindi-edu-dashboard-hero-orbit" />
+            <GraduationCap className="vindi-edu-dashboard-hero-icon" strokeWidth={1.4} />
+          </div>
+        </section>
 
         {/* Quick Stats */}
-        <div className="grid grid-cols-1 md:grid-cols-4 gap-4 mb-12">
-          <div className="relative overflow-hidden group rounded-lg p-6">
-            <div className="absolute inset-0 bg-gradient-to-br from-blue-600/20 via-blue-500/10 to-transparent opacity-0 group-hover:opacity-100 transition-opacity duration-300"></div>
-            <div className="absolute inset-0 border border-blue-500/20 group-hover:border-blue-500/50 transition-colors duration-300 rounded-lg"></div>
-            <div className="relative z-10 text-white">
-              <BookOpen className="w-8 h-8 mb-3 text-blue-400" />
-              <p className="text-sm text-gray-300">Enrolled Classes</p>
-              <p className="text-3xl font-bold mt-2 text-blue-300">{stats.enrolledClasses}</p>
+        <section aria-label="Education overview" className="mb-8 grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-4">
+          <div className="min-w-0 rounded-2xl border border-slate-200 bg-white p-3 shadow-sm transition hover:-translate-y-0.5 hover:shadow-md sm:p-5">
+            <div className="mb-4 flex h-10 w-10 items-center justify-center rounded-xl bg-indigo-50 text-indigo-700">
+              <BookOpen className="h-5 w-5" />
             </div>
+            <p className="text-xs font-medium text-slate-500 sm:text-sm">Enrolled Classes</p>
+            <p className="mt-1 text-2xl font-bold text-slate-900 sm:text-3xl">{stats.enrolledClasses}</p>
           </div>
 
-          <div className="relative overflow-hidden group rounded-lg p-6">
-            <div className="absolute inset-0 bg-gradient-to-br from-emerald-600/20 via-emerald-500/10 to-transparent opacity-0 group-hover:opacity-100 transition-opacity duration-300"></div>
-            <div className="absolute inset-0 border border-emerald-500/20 group-hover:border-emerald-500/50 transition-colors duration-300 rounded-lg"></div>
-            <div className="relative z-10 text-white">
-              <Users className="w-8 h-8 mb-3 text-emerald-400" />
-              <p className="text-sm text-gray-300">Teaching Classes</p>
-              <p className="text-3xl font-bold mt-2 text-emerald-300">{stats.teachingClasses}</p>
+          <div className="min-w-0 rounded-2xl border border-slate-200 bg-white p-3 shadow-sm transition hover:-translate-y-0.5 hover:shadow-md sm:p-5">
+            <div className="mb-4 flex h-10 w-10 items-center justify-center rounded-xl bg-indigo-50 text-indigo-700">
+              <Users className="h-5 w-5" />
             </div>
+            <p className="text-xs font-medium text-slate-500 sm:text-sm">Teaching Classes</p>
+            <p className="mt-1 text-2xl font-bold text-slate-900 sm:text-3xl">{stats.teachingClasses}</p>
           </div>
 
-          <div className="relative overflow-hidden group rounded-lg p-6">
-            <div className="absolute inset-0 bg-gradient-to-br from-purple-600/20 via-purple-500/10 to-transparent opacity-0 group-hover:opacity-100 transition-opacity duration-300"></div>
-            <div className="absolute inset-0 border border-purple-500/20 group-hover:border-purple-500/50 transition-colors duration-300 rounded-lg"></div>
-            <div className="relative z-10 text-white">
-              <CheckCircle2 className="w-8 h-8 mb-3 text-purple-400" />
-              <p className="text-sm text-gray-300">Assignments Done</p>
-              <p className="text-3xl font-bold mt-2 text-purple-300">{stats.assignmentsCompleted}</p>
+          <div className="min-w-0 rounded-2xl border border-slate-200 bg-white p-3 shadow-sm transition hover:-translate-y-0.5 hover:shadow-md sm:p-5">
+            <div className="mb-4 flex h-10 w-10 items-center justify-center rounded-xl bg-indigo-50 text-indigo-700">
+              <CheckCircle2 className="h-5 w-5" />
             </div>
+            <p className="text-xs font-medium text-slate-500 sm:text-sm">Assignments Done</p>
+            <p className="mt-1 text-2xl font-bold text-slate-900 sm:text-3xl">{stats.assignmentsCompleted}</p>
           </div>
 
-          <div className="relative overflow-hidden group rounded-lg p-6">
-            <div className="absolute inset-0 bg-gradient-to-br from-amber-600/20 via-amber-500/10 to-transparent opacity-0 group-hover:opacity-100 transition-opacity duration-300"></div>
-            <div className="absolute inset-0 border border-amber-500/20 group-hover:border-amber-500/50 transition-colors duration-300 rounded-lg"></div>
-            <div className="relative z-10 text-white">
-              <Zap className="w-8 h-8 mb-3 text-amber-400" />
-              <p className="text-sm text-gray-300">Pending Tasks</p>
-              <p className="text-3xl font-bold mt-2 text-amber-300">{stats.pendingAssignments}</p>
+          <div className="min-w-0 rounded-2xl border border-slate-200 bg-white p-3 shadow-sm transition hover:-translate-y-0.5 hover:shadow-md sm:p-5">
+            <div className="mb-4 flex h-10 w-10 items-center justify-center rounded-xl bg-indigo-50 text-indigo-700">
+              <Zap className="h-5 w-5" />
             </div>
+            <p className="text-xs font-medium text-slate-500 sm:text-sm">Pending Tasks</p>
+            <p className="mt-1 text-2xl font-bold text-slate-900 sm:text-3xl">{stats.pendingAssignments}</p>
           </div>
-        </div>
+        </section>
 
         {/* Main Actions */}
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-6 mb-12">
+        <div className="mb-8 grid grid-cols-1 gap-4 md:grid-cols-2 sm:gap-5">
           {/* Student Section */}
-          <div className="relative overflow-hidden group rounded-lg p-8 border border-gray-700/50 hover:border-blue-500/50 transition-colors duration-300">
-            <div className="absolute inset-0 bg-gradient-to-br from-blue-600/10 via-gray-900 to-gray-950 opacity-0 group-hover:opacity-100 transition-opacity duration-300"></div>
-            <div className="relative z-10">
-              <div className="flex items-center gap-3 mb-4">
-                <div className="p-2 bg-blue-500/10 border border-blue-500/30 rounded-lg">
-                  <BookOpen className="w-6 h-6 text-blue-400" />
+          <div className="min-w-0 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm transition hover:border-indigo-200 hover:shadow-md sm:p-7">
+            <div>
+              <div className="mb-4 flex items-center gap-3">
+                <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-indigo-50 text-indigo-700">
+                  <BookOpen className="h-5 w-5" />
                 </div>
-                <h2 className="text-2xl font-bold text-white">Student Learning</h2>
+                <h2 className="text-xl font-bold text-slate-900">Student Learning</h2>
               </div>
-              <p className="text-gray-400 mb-6">
+              <p className="mb-6 text-sm leading-relaxed text-slate-600">
                 Join classes, access course materials, and submit assignments
               </p>
               <button
                 onClick={() => setCurrentView('education-student')}
-                className="w-full bg-gradient-to-r from-blue-600 to-blue-700 hover:from-blue-500 hover:to-blue-600 text-white font-semibold py-3 rounded-lg transition flex items-center justify-center gap-2 group/btn"
+                className="group/btn flex w-full items-center justify-center gap-2 rounded-xl bg-indigo-600 py-3 font-semibold text-white shadow-sm transition hover:bg-indigo-700"
               >
-                <Play className="w-4 h-4 group-hover/btn:translate-x-1 transition-transform" />
+                <Play className="h-4 w-4 transition-transform group-hover/btn:translate-x-1" />
                 Go to Student Dashboard
-                <ArrowRight className="w-4 h-4 group-hover/btn:translate-x-1 transition-transform" />
+                <ArrowRight className="h-4 w-4 transition-transform group-hover/btn:translate-x-1" />
               </button>
             </div>
           </div>
 
           {/* Teacher Section */}
-          <div className="relative overflow-hidden group rounded-lg p-8 border border-gray-700/50 hover:border-emerald-500/50 transition-colors duration-300">
-            <div className="absolute inset-0 bg-gradient-to-br from-emerald-600/10 via-gray-900 to-gray-950 opacity-0 group-hover:opacity-100 transition-opacity duration-300"></div>
-            <div className="relative z-10">
-              <div className="flex items-center gap-3 mb-4">
-                <div className="p-2 bg-emerald-500/10 border border-emerald-500/30 rounded-lg">
-                  <Users className="w-6 h-6 text-emerald-400" />
+          <div className="min-w-0 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm transition hover:border-indigo-200 hover:shadow-md sm:p-7">
+            <div>
+              <div className="mb-4 flex items-center gap-3">
+                <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-indigo-50 text-indigo-700">
+                  <Users className="h-5 w-5" />
                 </div>
-                <h2 className="text-2xl font-bold text-white">Teaching</h2>
+                <h2 className="text-xl font-bold text-slate-900">Teaching</h2>
               </div>
-              <p className="text-gray-400 mb-6">
+              <p className="mb-6 text-sm leading-relaxed text-slate-600">
                 Create classes, manage students, and grade assignments
               </p>
               <button
                 onClick={() => setCurrentView('education-teacher')}
-                className="w-full bg-gradient-to-r from-emerald-600 to-emerald-700 hover:from-emerald-500 hover:to-emerald-600 text-white font-semibold py-3 rounded-lg transition flex items-center justify-center gap-2 group/btn"
+                className="group/btn flex w-full items-center justify-center gap-2 rounded-xl bg-indigo-600 py-3 font-semibold text-white shadow-sm transition hover:bg-indigo-700"
               >
-                <Users className="w-4 h-4 group-hover/btn:translate-x-1 transition-transform" />
+                <Users className="h-4 w-4 transition-transform group-hover/btn:translate-x-1" />
                 Go to Teacher Dashboard
-                <ArrowRight className="w-4 h-4 group-hover/btn:translate-x-1 transition-transform" />
+                <ArrowRight className="h-4 w-4 transition-transform group-hover/btn:translate-x-1" />
               </button>
             </div>
           </div>
         </div>
 
         {/* AI Tools */}
-        <div className="relative overflow-hidden group rounded-lg p-8 border border-gray-700/50 hover:border-purple-500/50 transition-colors duration-300 mb-12">
-          <div className="absolute inset-0 bg-gradient-to-br from-purple-600/10 via-gray-900 to-gray-950 opacity-0 group-hover:opacity-100 transition-opacity duration-300"></div>
-          <div className="relative z-10">
-            <div className="flex items-center gap-3 mb-4">
-              <div className="p-2 bg-purple-500/10 border border-purple-500/30 rounded-lg">
-                <Zap className="w-6 h-6 text-purple-400" />
+        <section className="mb-8 min-w-0 rounded-2xl border border-indigo-100 bg-indigo-50/70 p-4 sm:p-7">
+          <div>
+            <div className="mb-4 flex items-center gap-3">
+              <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-white text-indigo-700 shadow-sm">
+                <Zap className="h-5 w-5" />
               </div>
-              <h2 className="text-2xl font-bold text-white">AI Learning Tools</h2>
+              <h2 className="text-xl font-bold text-slate-900">AI Learning Tools</h2>
             </div>
-            <p className="text-gray-400 mb-6">
+            <p className="mb-5 text-sm leading-relaxed text-slate-600">
               Leverage artificial intelligence to enhance learning and teaching
             </p>
             <button
               onClick={() => setCurrentView('ai-assistant')}
-              className="bg-gradient-to-r from-purple-600 to-purple-700 hover:from-purple-500 hover:to-purple-600 text-white font-semibold py-3 px-6 rounded-lg transition flex items-center gap-2 group/btn"
+              className="group/btn inline-flex max-w-full flex-wrap items-center justify-center gap-2 rounded-xl bg-indigo-600 px-4 py-3 text-center text-sm font-semibold text-white shadow-sm transition hover:bg-indigo-700 sm:px-5 sm:text-base"
             >
-              <Zap className="w-4 h-4 group-hover/btn:rotate-12 transition-transform" />
+              <Zap className="h-4 w-4 transition-transform group-hover/btn:rotate-12" />
               AI Assignment Assistant
-              <ArrowRight className="w-4 h-4 group-hover/btn:translate-x-1 transition-transform" />
+              <ArrowRight className="h-4 w-4 transition-transform group-hover/btn:translate-x-1" />
             </button>
           </div>
-        </div>
+        </section>
 
         {/* Info Cards */}
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
-          <div className="relative overflow-hidden group rounded-lg p-6 border border-gray-700/50 hover:border-blue-500/50 transition-colors duration-300">
-            <div className="absolute inset-0 bg-gradient-to-br from-blue-600/5 to-transparent opacity-0 group-hover:opacity-100 transition-opacity duration-300"></div>
-            <div className="relative z-10">
-              <h3 className="text-lg font-bold text-blue-300 mb-2">📚 Interactive Classrooms</h3>
-              <p className="text-gray-400">
-                Join live classes with real-time collaboration and engagement tools
-              </p>
-            </div>
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+          <div className="min-w-0 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm sm:p-5">
+            <h3 className="mb-2 text-base font-bold text-slate-900">📚 Interactive Classrooms</h3>
+            <p className="text-sm leading-relaxed text-slate-600">
+              Join live classes with real-time collaboration and engagement tools
+            </p>
           </div>
 
-          <div className="relative overflow-hidden group rounded-lg p-6 border border-gray-700/50 hover:border-emerald-500/50 transition-colors duration-300">
-            <div className="absolute inset-0 bg-gradient-to-br from-emerald-600/5 to-transparent opacity-0 group-hover:opacity-100 transition-opacity duration-300"></div>
-            <div className="relative z-10">
-              <h3 className="text-lg font-bold text-emerald-300 mb-2">📊 Progress Tracking</h3>
-              <p className="text-gray-400">
-                Monitor your learning progress and get personalized recommendations
-              </p>
-            </div>
+          <div className="min-w-0 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm sm:p-5">
+            <h3 className="mb-2 text-base font-bold text-slate-900">📊 Progress Tracking</h3>
+            <p className="text-sm leading-relaxed text-slate-600">
+              Monitor your learning progress and get personalized recommendations
+            </p>
           </div>
 
-          <div className="relative overflow-hidden group rounded-lg p-6 border border-gray-700/50 hover:border-purple-500/50 transition-colors duration-300">
-            <div className="absolute inset-0 bg-gradient-to-br from-purple-600/5 to-transparent opacity-0 group-hover:opacity-100 transition-opacity duration-300"></div>
-            <div className="relative z-10">
-              <h3 className="text-lg font-bold text-purple-300 mb-2">🎓 Certification</h3>
-              <p className="text-gray-400">
-                Earn certificates upon completion of courses and assignments
-              </p>
-            </div>
+          <div className="min-w-0 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm sm:p-5">
+            <h3 className="mb-2 text-base font-bold text-slate-900">🎓 Certification</h3>
+            <p className="text-sm leading-relaxed text-slate-600">
+              Earn certificates upon completion of courses and assignments
+            </p>
           </div>
         </div>
       </div>

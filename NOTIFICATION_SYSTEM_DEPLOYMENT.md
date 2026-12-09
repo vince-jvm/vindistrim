@@ -41,7 +41,7 @@ Set only the provider secrets you intend to use:
 - Browser push: `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`, and `VAPID_SUBJECT`
 - WhatsApp: `WHATSAPP_ACCESS_TOKEN`, `WHATSAPP_PHONE_NUMBER_ID`, `WHATSAPP_NOTIFICATION_TEMPLATE_NAME`; optionally set `WHATSAPP_GRAPH_API_VERSION` and `WHATSAPP_TEMPLATE_LANGUAGE`
 
-WhatsApp delivery requires an approved template and a verified, category-specific user consent. The current UI records consent as pending; a trusted verification/opt-out webhook is not included yet, so WhatsApp items are skipped until that verification flow is deployed. Messenger delivery is not implemented. Facebook Page publishing remains in the existing approved Meta publishing flow rather than this queue.
+WhatsApp delivery requires an approved template and a verified, category-specific user consent. The current UI records consent as pending; a trusted verification/opt-out webhook is not included yet, so WhatsApp items are skipped until that verification flow is deployed. Messenger delivery is not implemented. Facebook Page updates are published manually through Account Settings, not delivered by this notification queue.
 
 Email is not currently a queue channel; the checkout email function is still a scaffold and must be replaced with a configured mail provider before treating email as delivered.
 
@@ -50,3 +50,17 @@ Email is not currently a queue channel; the checkout email function is still a s
 After deployment, verify an in-app notification first, then test Android and browser push only on devices that have registered and authorized those channels. In Store Office, enable store marketing, select default channels, and create a campaign for a test follower who opted into the matching category. Check delivery attempts and outcomes in Store Office campaign analytics.
 
 Do not mark an order payment as confirmed until the store has verified it. Order notifications are generated from order creation and subsequent confirmed status transitions.
+
+## Facebook Page updates
+
+Apply `20261209090000_facebook_notification_channels.sql` after the existing marketing social publishing migration, then redeploy `marketing-social`. Configure these Edge Function secrets:
+
+- `META_APP_ID`
+- `META_APP_SECRET`
+- `META_GRAPH_API_VERSION` (a supported version such as `vXX.X`)
+- `META_OAUTH_REDIRECT_URI` (the exact public URL of `/meta-oauth-callback.html`, also registered in the Meta app)
+- `SOCIAL_TOKEN_ENCRYPTION_KEY` (base64-encoded 32-byte key; keep it only in Supabase secrets)
+
+In the Meta developer app, enable Facebook Login and request the required Page permissions (`pages_show_list`, `pages_read_engagement`, and `pages_manage_posts`). Meta may require app review and advanced access before users outside the app's test roles can connect Pages or publish.
+
+Signed-in users can connect Pages they manage to their profile or an owned store in **Account Settings → Notifications**, then manually publish a text update to that Page. This creates a normal Page feed post; Meta controls distribution and does not guarantee followers receive a push notification. Unsolicited Messenger broadcasts are not supported. Page tokens remain encrypted server-side, and the feature never asks for a Facebook password.

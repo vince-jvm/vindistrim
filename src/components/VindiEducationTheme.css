@@ -3,12 +3,21 @@
   --vindi-edu-muted: #596584;
   --vindi-edu-border: #e0e6ff;
   min-height: 100vh;
+  min-height: 100dvh;
   color: var(--vindi-edu-ink);
   color-scheme: light;
   background-color: #f7f8ff;
   background-image:
     radial-gradient(ellipse at 0% 0%, rgb(47 73 230 / 12%), transparent 34rem),
     radial-gradient(ellipse at 100% 35%, rgb(119 88 255 / 8%), transparent 30rem);
+}
+
+.vindi-edu-theme .vindi-edu-hub {
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 100vh;
+  min-height: 100dvh;
+  overflow-x: hidden;
 }
 
 .vindi-edu-theme [class*="bg-gray-950"],
@@ -531,19 +540,29 @@
 
 @media (max-width: 640px) {
   .vindi-edu-theme .vindi-edu-dashboard-hero {
-    min-height: 190px;
-    border-radius: 1.5rem;
-    padding: 1.4rem;
+    min-height: 0;
+    border-radius: 1.25rem;
+    padding: 1.2rem;
   }
 
   .vindi-edu-theme .vindi-edu-dashboard-hero-copy {
-    max-width: 72%;
+    max-width: 100%;
+  }
+
+  .vindi-edu-theme .vindi-edu-dashboard-hero h1 {
+    max-width: 100%;
+    font-size: clamp(1.45rem, 7vw, 1.8rem);
+    overflow-wrap: anywhere;
+  }
+
+  .vindi-edu-theme .vindi-edu-dashboard-hero-subtitle {
+    max-width: 90%;
   }
 
   .vindi-edu-theme .vindi-edu-dashboard-hero-art {
-    right: -0.75rem;
-    width: 8.5rem;
-    opacity: 0.82;
+    right: -1.25rem;
+    width: 6.5rem;
+    opacity: 0.16;
   }
 
   .vindi-edu-theme .vindi-edu-student-primary-tab {
@@ -624,6 +643,18 @@
 }
 
 @media (max-width: 360px) {
+  .vindi-edu-theme .vindi-edu-dashboard-hero {
+    padding: 1rem;
+  }
+
+  .vindi-edu-theme .vindi-edu-dashboard-hero-eyebrow {
+    font-size: 0.65rem;
+  }
+
+  .vindi-edu-theme .vindi-edu-dashboard-hero-subtitle {
+    max-width: 100%;
+  }
+
   .vindi-edu-theme .vindi-edu-student-stats {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
