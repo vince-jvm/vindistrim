@@ -50,28 +50,49 @@ const NotificationPreferences: React.FC<{ onClose?: () => void }> = ({ onClose }
     if (supported) {
       setPermission(Notification.permission);
     }
-    loadPreferences();
     checkSubscription();
   }, []);
 
-  const loadPreferences = async () => {
-    if (!user?.id) { setLoading(false); return; }
-    const { data } = await supabase
-      .from('notification_preferences')
-      .select('*')
-      .eq('user_id', user.id)
-      .single();
-    if (data) {
-      setPrefs({
-        stream_live: data.stream_live ?? true,
-        scheduled_reminder: data.scheduled_reminder ?? true,
-        prayer_reply: data.prayer_reply ?? true,
-        order_status: data.order_status ?? true,
-        chat_mention: data.chat_mention ?? false,
-      });
+  useEffect(() => {
+    if (!user?.id) {
+      setLoading(false);
+      return;
     }
-    setLoading(false);
-  };
+    let active = true;
+    setLoading(true);
+    const loadPreferences = async () => {
+      try {
+        const { data, error } = await supabase
+          .from('notification_preferences')
+          .select('*')
+          .eq('user_id', user.id)
+          .maybeSingle();
+        if (error) throw error;
+        if (active && data) {
+          setPrefs({
+            stream_live: data.stream_live ?? true,
+            scheduled_reminder: data.scheduled_reminder ?? true,
+            prayer_reply: data.prayer_reply ?? true,
+            order_status: data.order_status ?? true,
+            chat_mention: data.chat_mentions ?? data.chat_mention ?? false,
+          });
+        }
+      } catch (error) {
+        console.error('Could not load notification preferences:', error);
+        if (active) {
+          toast({
+            title: 'Could not load notification preferences',
+            description: error instanceof Error ? error.message : 'Please try again.',
+            variant: 'destructive',
+          });
+        }
+      } finally {
+        if (active) setLoading(false);
+      }
+    };
+    void loadPreferences();
+    return () => { active = false; };
+  }, [user?.id]);
 
   const checkSubscription = async () => {
     if (!('serviceWorker' in navigator)) return;
@@ -151,6 +172,7 @@ const NotificationPreferences: React.FC<{ onClose?: () => void }> = ({ onClose }
     const { error } = await supabase.from('notification_preferences').upsert({
       user_id: user.id,
       ...prefs,
+      chat_mentions: prefs.chat_mention,
       updated_at: new Date().toISOString(),
     }, { onConflict: 'user_id' });
     if (!error) {

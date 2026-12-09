@@ -183,10 +183,43 @@ const AccountSettings: React.FC = () => {
     const supported = 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
     setPushSupported(supported);
     if (supported) setPushPermission(Notification.permission);
-    loadNotifPrefs();
     checkPushSubscription();
     loadAppearancePrefs();
   }, []);
+
+  useEffect(() => {
+    if (!user?.id) return;
+    let active = true;
+    const loadPreferences = async () => {
+      try {
+        const { data, error } = await supabase
+          .from('notification_preferences')
+          .select('*')
+          .eq('user_id', user.id)
+          .maybeSingle();
+        if (error) throw error;
+        if (!active || !data) return;
+        setNotifPrefs({
+          stream_live: data.stream_live ?? true,
+          scheduled_reminder: data.scheduled_reminder ?? true,
+          prayer_reply: data.prayer_reply ?? true,
+          order_status: data.order_status ?? true,
+          chat_mention: data.chat_mentions ?? data.chat_mention ?? false,
+        });
+      } catch (error) {
+        console.error('Could not load notification preferences:', error);
+        if (active) {
+          toast({
+            title: 'Could not load notification preferences',
+            description: error instanceof Error ? error.message : 'Please try again.',
+            variant: 'destructive',
+          });
+        }
+      }
+    };
+    void loadPreferences();
+    return () => { active = false; };
+  }, [user?.id]);
 
   useEffect(() => {
     if (!user?.id) {
@@ -276,20 +309,6 @@ const AccountSettings: React.FC = () => {
     sessionStorage.setItem('pending_join_room', roomCode);
     sessionStorage.setItem('pending_join_tab', 'chat');
     setCurrentView('interactive-service');
-  };
-
-  const loadNotifPrefs = async () => {
-    if (!user?.id) return;
-    const { data } = await supabase.from('notification_preferences').select('*').eq('user_id', user.id).single();
-    if (data) {
-      setNotifPrefs({
-        stream_live: data.stream_live ?? true,
-        scheduled_reminder: data.scheduled_reminder ?? true,
-        prayer_reply: data.prayer_reply ?? true,
-        order_status: data.order_status ?? true,
-        chat_mention: data.chat_mention ?? false,
-      });
-    }
   };
 
   const checkPushSubscription = async () => {
@@ -461,6 +480,7 @@ const AccountSettings: React.FC = () => {
     const { error } = await supabase.from('notification_preferences').upsert({
       user_id: user.id,
       ...notifPrefs,
+      chat_mentions: notifPrefs.chat_mention,
       updated_at: new Date().toISOString(),
     }, { onConflict: 'user_id' });
     if (!error) toast({ title: 'Notification Preferences Saved' });

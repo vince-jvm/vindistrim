@@ -12,6 +12,20 @@ const GRAPH = 'https://graph.facebook.com';
 const text = (value: unknown, max = 2200) => typeof value === 'string' ? value.trim().slice(0, max) : '';
 const safeError = (error: unknown) => error instanceof Error ? error.message.slice(0, 800) : 'Social publishing failed.';
 const authorizationError = (message: string, status: number) => Object.assign(new Error(message), { httpStatus: status });
+const facebookChannelActions = new Set([
+  'facebook_channel_oauth_start', 'facebook_channel_oauth_complete', 'facebook_channel_connect',
+  'facebook_channel_oauth_finish', 'facebook_channel_list', 'facebook_channel_disconnect',
+  'facebook_channel_publish',
+]);
+const isFacebookChannelSchemaError = (error: unknown) => {
+  const detail = error as { code?: unknown; message?: unknown; details?: unknown };
+  const code = String(detail?.code || '');
+  const message = `${String(detail?.message || '')} ${String(detail?.details || '')}`.toLowerCase();
+  return ['42P01', '42703', 'PGRST204', 'PGRST205'].includes(code)
+    || message.includes('facebook_notification_channels')
+    || message.includes('facebook_notification_posts')
+    || message.includes('column marketing_social_oauth_states.purpose');
+};
 
 type DiscoveredAccount = {
   platform: 'facebook' | 'instagram';
@@ -480,11 +494,6 @@ Deno.serve(async (request) => {
     }
     const authorization = request.headers.get('authorization') || '';
     const bearerToken = authorization.replace(/^Bearer\s+/i, '');
-    const facebookChannelActions = new Set([
-      'facebook_channel_oauth_start', 'facebook_channel_oauth_complete', 'facebook_channel_connect',
-      'facebook_channel_oauth_finish', 'facebook_channel_list', 'facebook_channel_disconnect',
-      'facebook_channel_publish',
-    ]);
     let user: Awaited<ReturnType<typeof assertAuthenticated>>;
     try {
       user = facebookChannelActions.has(action)
@@ -1061,6 +1070,13 @@ Deno.serve(async (request) => {
     return json({ error: 'Unsupported social publishing action.' }, 400);
   } catch (error) {
     const status = Number((error as { httpStatus?: number })?.httpStatus);
+    if (facebookChannelActions.has(action) && isFacebookChannelSchemaError(error)) {
+      console.error('Facebook channel database schema is missing:', safeError(error));
+      return json({
+        error: 'Facebook Page channels are not installed on this Supabase project yet. Apply migration 20261209090000_facebook_notification_channels.sql, then redeploy marketing-social.',
+      }, 503);
+    }
+    console.error('Social publishing request failed:', safeError(error));
     return json({ error: safeError(error) }, status >= 400 && status < 500 ? status : 500);
   }
 });
