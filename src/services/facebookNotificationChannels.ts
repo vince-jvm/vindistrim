@@ -26,6 +26,19 @@ export type FacebookNotificationChannel = {
   last_error: string | null;
 };
 
+export type MetaOAuthDiagnostics = {
+  implementation: 'facebook_login_for_business';
+  authorization_hostname: 'www.facebook.com';
+  redirect_hostname: string;
+  redirect_uri: string;
+  graph_version: string;
+  app_id_configured: boolean;
+  app_secret_configured: boolean;
+  configuration_id_configured: boolean;
+  scope_requested: false;
+  config_id_present: true;
+};
+
 async function call<T>(action: string, payload: Record<string, unknown> = {}): Promise<T> {
   const session = await ensureFreshSession();
   if (!session) throw new Error('Sign in to connect a Facebook Page.');
@@ -33,7 +46,7 @@ async function call<T>(action: string, payload: Record<string, unknown> = {}): P
 }
 
 export const facebookNotificationChannels = {
-  startOAuth: () => call<{ authorization_url: string }>('facebook_channel_oauth_start'),
+  startOAuth: () => call<{ authorization_url: string; diagnostics: MetaOAuthDiagnostics }>('facebook_channel_oauth_start'),
   completeOAuth: (code: string, state: string) =>
     call<{ oauth_session_id: string; accounts: FacebookPageCandidate[] }>('facebook_channel_oauth_complete', { code, state }),
   connectPage: (oauth_session_id: string, external_account_id: string, target: FacebookChannelTarget) =>

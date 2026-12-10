@@ -207,7 +207,7 @@ const MarketingSocialPublishing: React.FC<Props> = ({ campaigns, mode, agentStat
     try {
       const result = await marketingSocial.startOAuth();
       popup.location.assign(result.authorization_url);
-      setMessage('Complete Meta authorization in the pop-up window. This dashboard will receive the response securely.');
+      setMessage(`Facebook Login for Business is configured without a direct OAuth scope parameter. Callback: ${result.diagnostics.redirect_uri}. Graph API: ${result.diagnostics.graph_version}.`);
       setBusy(false);
     } catch (error) {
       popup.close();

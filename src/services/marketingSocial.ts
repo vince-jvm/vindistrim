@@ -72,6 +72,19 @@ export type SocialInsightSnapshot = {
   marketing_social_accounts: { display_name: string } | null;
 };
 
+export type MetaOAuthDiagnostics = {
+  implementation: 'facebook_login_for_business';
+  authorization_hostname: 'www.facebook.com';
+  redirect_hostname: string;
+  redirect_uri: string;
+  graph_version: string;
+  app_id_configured: boolean;
+  app_secret_configured: boolean;
+  configuration_id_configured: boolean;
+  scope_requested: false;
+  config_id_present: true;
+};
+
 type SocialResponse<T extends Record<string, unknown>> = T;
 
 async function call<T extends Record<string, unknown>>(action: string, payload: Record<string, unknown> = {}): Promise<SocialResponse<T>> {
@@ -81,7 +94,7 @@ async function call<T extends Record<string, unknown>>(action: string, payload: 
 }
 
 export const marketingSocial = {
-  startOAuth: () => call<{ authorization_url: string }>('oauth_start'),
+  startOAuth: () => call<{ authorization_url: string; diagnostics: MetaOAuthDiagnostics }>('oauth_start'),
   completeOAuth: (code: string, state: string) => call<{ oauth_session_id: string; accounts: Array<{ platform: SocialPlatform; external_account_id: string; display_name: string; permissions: string[]; expires_at: string | null; picture_url: string | null }> }>('oauth_complete', { code, state }),
   connectAccount: (oauth_session_id: string, account: { platform: SocialPlatform; external_account_id: string }) =>
     call<{ account?: SocialAccount; already_connected?: boolean }>('connect_account', { oauth_session_id, ...account }),

@@ -175,7 +175,7 @@ const FacebookNotificationChannels: React.FC = () => {
     try {
       const result = await facebookNotificationChannels.startOAuth();
       popup.location.assign(result.authorization_url);
-      setMessage('Complete Facebook authorization in the pop-up window. Your password is entered only on Facebook.');
+      setMessage(`Facebook Login for Business is configured without a direct OAuth scope parameter. Callback: ${result.diagnostics.redirect_uri}. Graph API: ${result.diagnostics.graph_version}.`);
     } catch (error) {
       popup.close();
       oauthTarget.current = null;

@@ -1,7 +1,5 @@
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
 import { Image } from 'https://deno.land/x/imagescript@1.3.0/mod.ts';
-import { buildMetaBusinessLoginUrl } from '../_shared/metaBusinessLogin.ts';
-
 const corsHeaders = {
   'Access-Control-Allow-Origin': '*',
   'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type, x-cron-secret',
@@ -17,6 +15,137 @@ const requiresMetaReconnect = (error: unknown) => {
   const providerError = error as { providerStatus?: unknown; providerCode?: unknown };
   return Number(providerError?.providerStatus) === 401
     || [10, 190, 200].includes(Number(providerError?.providerCode));
+};
+const buildMetaBusinessLoginUrl = ({
+  appId,
+  configurationId,
+  graphVersion,
+  redirectUri,
+  state,
+}: {
+  appId: string;
+  configurationId: string;
+  graphVersion: string;
+  redirectUri: string;
+  state: string;
+}) => {
+  if (!appId || !configurationId || !state) {
+    throw new Error('Facebook Login for Business requires an App ID, configuration ID, and state.');
+  }
+  if (!/^\d+$/.test(configurationId)) {
+    throw new Error('Meta configuration IDs must be numeric.');
+  }
+  if (!/^v\d+\.\d+$/.test(graphVersion)) {
+    throw new Error('Set META_GRAPH_API_VERSION to a supported Graph API version.');
+  }
+  const authorizationUrl = new URL(`https://www.facebook.com/${graphVersion}/dialog/oauth`);
+  authorizationUrl.search = new URLSearchParams({
+    client_id: appId,
+    config_id: configurationId,
+    redirect_uri: redirectUri,
+    response_type: 'code',
+    override_default_response_type: 'true',
+    state,
+  }).toString();
+  return authorizationUrl.toString();
+};
+const diagnoseMetaBusinessLogin = ({
+  appId,
+  appSecret,
+  configurationId,
+  graphVersion,
+  redirectUri,
+}: {
+  appId: string;
+  appSecret: string;
+  configurationId: string;
+  graphVersion: string;
+  redirectUri: string;
+}) => ({
+  implementation: 'facebook_login_for_business',
+  authorization_hostname: 'www.facebook.com',
+  redirect_hostname: new URL(redirectUri).hostname,
+  redirect_uri: redirectUri,
+  graph_version: graphVersion,
+  app_id_configured: Boolean(appId),
+  app_secret_configured: Boolean(appSecret),
+  configuration_id_configured: Boolean(configurationId),
+  scope_requested: false,
+  config_id_present: true,
+});
+const marketingModelStatus = () => {
+  const selectedProvider = Deno.env.get('AI_MARKETING_MODEL_PROVIDER')?.toLowerCase() === 'ollama' ? 'ollama' : 'openai';
+  const model = selectedProvider === 'ollama'
+    ? Deno.env.get('OLLAMA_MODEL') || 'qwen3:4b'
+    : Deno.env.get('OPENAI_MARKETING_MODEL') || 'gpt-6-luna';
+  const configured = selectedProvider === 'ollama'
+    ? Boolean(Deno.env.get('OLLAMA_BASE_URL') && Deno.env.get('OLLAMA_API_KEY'))
+    : Boolean(Deno.env.get('OPENAI_API_KEY'));
+  return { provider: selectedProvider, model, configured };
+};
+const requestMarketingJson = async (
+  openAiApiKey: string | undefined,
+  instructions: string,
+  input: string,
+  maxOutputTokens: number,
+) => {
+  if (Deno.env.get('AI_MARKETING_MODEL_PROVIDER')?.toLowerCase() === 'ollama') {
+    const baseUrl = Deno.env.get('OLLAMA_BASE_URL');
+    const apiKey = Deno.env.get('OLLAMA_API_KEY');
+    if (!baseUrl || !apiKey) throw new Error('Configure the private Ollama URL and backend API token in Supabase Edge Function secrets.');
+    const endpoint = new URL(baseUrl);
+    if (endpoint.protocol !== 'https:' || endpoint.username || endpoint.password) {
+      throw new Error('OLLAMA_BASE_URL must use HTTPS and must not contain credentials.');
+    }
+    const basePath = endpoint.pathname.replace(/\/+$/, '');
+    const response = await fetch(new URL(`${basePath}/api/chat`, endpoint.origin), {
+      method: 'POST',
+      signal: AbortSignal.timeout(120_000),
+      headers: { Authorization: `Bearer ${apiKey}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        model: Deno.env.get('OLLAMA_MODEL') || 'qwen3:4b',
+        stream: false,
+        think: false,
+        format: 'json',
+        messages: [
+          { role: 'system', content: `${instructions}\nReturn valid JSON only.` },
+          { role: 'user', content: input },
+        ],
+        options: { num_predict: maxOutputTokens, temperature: 0.4 },
+      }),
+    });
+    const payload = await response.json().catch(() => ({}));
+    if (!response.ok) throw new Error(`Private Ollama inference failed (${response.status}).`);
+    const output = payload.message?.content;
+    if (typeof output !== 'string' || !output.trim()) throw new Error('Ollama returned no text output.');
+    return output;
+  }
+  if (!openAiApiKey) throw new Error('Configure OPENAI_API_KEY or select the private Ollama provider.');
+  const response = await fetch('https://api.openai.com/v1/responses', {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${openAiApiKey}`, 'Content-Type': 'application/json' },
+    signal: AbortSignal.timeout(120_000),
+    body: JSON.stringify({
+      model: Deno.env.get('OPENAI_MARKETING_MODEL') || 'gpt-6-luna',
+      instructions: `${instructions}\nReturn valid JSON only.`,
+      input,
+      max_output_tokens: maxOutputTokens,
+      text: { format: { type: 'json_object' } },
+    }),
+  });
+  const payload = await response.json().catch(() => ({}));
+  if (!response.ok) throw new Error(payload.error?.message || `OpenAI Responses API request failed (${response.status})`);
+  if (payload.status === 'incomplete') throw new Error(`OpenAI response was incomplete (${payload.incomplete_details?.reason || 'unknown reason'}).`);
+  const content = (payload.output ?? [])
+    .filter((item: Record<string, unknown>) => item.type === 'message')
+    .flatMap((item: Record<string, unknown>) => Array.isArray(item.content) ? item.content as Record<string, unknown>[] : []);
+  const refusal = content.find((item) => item.type === 'refusal');
+  if (refusal) throw new Error(typeof refusal.refusal === 'string' ? refusal.refusal : 'OpenAI declined the request.');
+  const output = content.filter((item) => item.type === 'output_text')
+    .map((item) => typeof item.text === 'string' ? item.text : '')
+    .join('');
+  if (!output) throw new Error('OpenAI returned no text output.');
+  return output;
 };
 const authorizationError = (message: string, status: number) => Object.assign(new Error(message), { httpStatus: status });
 const facebookChannelActions = new Set([
@@ -103,7 +232,12 @@ const oauthConfig = () => {
   if (redirect.protocol !== 'https:' && !(redirect.protocol === 'http:' && redirect.hostname === 'localhost')) {
     throw new Error('META_OAUTH_REDIRECT_URI must use HTTPS, except for local HTTP development.');
   }
-  return { appId, appSecret, redirectUri: redirect.toString() };
+  const normalizedRedirect = redirect.toString();
+  const expectedRedirect = 'https://www.vindistream.com/meta-oauth-callback.html';
+  if (normalizedRedirect !== expectedRedirect) {
+    throw new Error(`META_OAUTH_REDIRECT_URI must exactly match ${expectedRedirect}.`);
+  }
+  return { appId, appSecret, redirectUri: normalizedRedirect };
 };
 const exchangeMetaCode = async (code: string, includeInstagram: boolean): Promise<DiscoveredAccount[]> => {
   const { appId, appSecret, redirectUri } = oauthConfig();
@@ -817,7 +951,7 @@ Deno.serve(async (request) => {
       throw error;
     }
     if (action === 'facebook_channel_oauth_start') {
-      const { appId, redirectUri } = oauthConfig();
+      const { appId, appSecret, redirectUri } = oauthConfig();
       const configurationId = businessLoginConfigurationId('facebook_channel');
       const stateBytes = crypto.getRandomValues(new Uint8Array(32));
       const state = bytesToBase64(stateBytes).replaceAll('+', '-').replaceAll('/', '_').replaceAll('=', '');
@@ -830,6 +964,9 @@ Deno.serve(async (request) => {
       return json({
         authorization_url: buildMetaBusinessLoginUrl({
           appId, configurationId, graphVersion: graphVersion(), redirectUri, state,
+        }),
+        diagnostics: diagnoseMetaBusinessLogin({
+          appId, appSecret, configurationId, graphVersion: graphVersion(), redirectUri,
         }),
       });
     }
@@ -1059,7 +1196,7 @@ Deno.serve(async (request) => {
       return json({ published: true, post_id: postId, published_url: publishedUrl });
     }
     if (action === 'oauth_start') {
-      const { appId, redirectUri } = oauthConfig();
+      const { appId, appSecret, redirectUri } = oauthConfig();
       const configurationId = businessLoginConfigurationId('marketing');
       const stateBytes = crypto.getRandomValues(new Uint8Array(32));
       const state = bytesToBase64(stateBytes).replaceAll('+', '-').replaceAll('/', '_').replaceAll('=', '');
@@ -1070,6 +1207,9 @@ Deno.serve(async (request) => {
       return json({
         authorization_url: buildMetaBusinessLoginUrl({
           appId, configurationId, graphVersion: graphVersion(), redirectUri, state,
+        }),
+        diagnostics: diagnoseMetaBusinessLogin({
+          appId, appSecret, configurationId, graphVersion: graphVersion(), redirectUri,
         }),
       });
     }
@@ -1400,7 +1540,6 @@ Deno.serve(async (request) => {
       const brief = text(body.brief, 1200);
       const projectTitle = text(body.project_title, 160);
       if (!brief || !projectTitle) return json({ error: 'A project and campaign brief are required.' }, 400);
-      const { requestMarketingJson, marketingModelStatus } = await import('../_shared/marketingModel.ts');
       if (!marketingModelStatus().configured) return json({ error: 'Configure the selected server-side text model before generating platform captions.' }, 503);
       const result = await requestMarketingJson(Deno.env.get('OPENAI_API_KEY'),
         'Generate honest Facebook and Instagram organic post captions for the supplied business campaign. Do not invent claims, offers, testimonials, or results. Return JSON with facebook and instagram strings, each with a concise hook, useful description, clear call to action, and relevant hashtags. Keep each under 2000 characters.',
