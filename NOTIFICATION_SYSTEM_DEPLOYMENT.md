@@ -53,14 +53,18 @@ Do not mark an order payment as confirmed until the store has verified it. Order
 
 ## Facebook Page updates
 
-Apply `20261209090000_facebook_notification_channels.sql` after the existing marketing social publishing migration, then redeploy `marketing-social`. Configure these Edge Function secrets:
+Apply `20261209090000_facebook_notification_channels.sql` and `20261211090000_complete_facebook_pages_integration.sql` after the existing marketing social publishing migration, then redeploy `marketing-social`. Configure these Edge Function secrets:
 
 - `META_APP_ID`
 - `META_APP_SECRET`
-- `META_GRAPH_API_VERSION` (a supported version such as `vXX.X`)
+- `META_GRAPH_API_VERSION` (a supported version such as `vXX.0`)
 - `META_OAUTH_REDIRECT_URI` (the exact public URL of `/meta-oauth-callback.html`, also registered in the Meta app)
+- `META_FACEBOOK_PAGE_CONFIG_ID`
+- `META_MARKETING_SOCIAL_CONFIG_ID`
 - `SOCIAL_TOKEN_ENCRYPTION_KEY` (base64-encoded 32-byte key; keep it only in Supabase secrets)
 
-In the Meta developer app, enable Facebook Login and request the required Page permissions (`pages_show_list`, `pages_read_engagement`, and `pages_manage_posts`). Meta may require app review and advanced access before users outside the app's test roles can connect Pages or publish.
+In Meta, use Facebook Login for Business with two **User access token** configurations: the Page connection configuration includes `pages_show_list`, `pages_read_engagement`, and `pages_manage_posts`; Marketing Studio adds `read_insights`, `instagram_basic`, `instagram_content_publish`, and `instagram_manage_insights` for its enabled features. Configure permissions inside Business Login; the application sends a `config_id` and does not send OAuth `scope`. The configured redirect is `https://www.vindistream.com/meta-oauth-callback.html`; it must match the Meta Valid OAuth Redirect URI and the Edge Function secret exactly. Do not substitute Supabase Auth’s callback. Meta may require App Review, Advanced Access, and Business Verification before users outside the app’s test roles can connect or publish; confirm current approval in Meta’s dashboard.
 
-Signed-in users can connect Pages they manage to their profile or an owned store in **Account Settings → Notifications**, then manually publish a text update to that Page. This creates a normal Page feed post; Meta controls distribution and does not guarantee followers receive a push notification. Unsolicited Messenger broadcasts are not supported. Page tokens remain encrypted server-side, and the feature never asks for a Facebook password.
+Signed-in users can connect Pages they manage to their profile or an owned store in **Account Settings → Notifications**, publish a text update, and opt in per Page to automatic posts when their VindiStream stream starts. These are normal Facebook Page posts, not individual follower notifications, Messenger broadcasts, or Facebook Live broadcasts. A live post includes the host, stream title, VindiStream viewing URL, and thumbnail when one is available. The announcement queue is idempotent and avoids automatic retries when a provider outcome is ambiguous. Page tokens remain encrypted server-side, and the feature never asks for a Facebook password.
+
+Marketing Studio supports native Facebook link posts, up to 10 generated images in one post, Instagram image carousels of up to 10 generated images, and MP4 uploads using Meta’s resumable Video API. The private Studio bucket caps videos at 25 MB. Historical Page Insights require `read_insights`, `pages_read_engagement`, and the Page’s `ANALYZE` task or its equivalent; Meta does not return insights for Pages with fewer than 100 likes. The dashboard records daily `page_media_view`, `page_total_media_view_unique`, and `page_post_engagements` and uses current post media-view metrics instead of deprecated impressions metrics.

@@ -333,6 +333,7 @@ const FacebookNotificationChannels: React.FC = () => {
                   : current.filter((id) => id !== page.external_account_id))}
               />
               <span className="min-w-0">
+                {page.picture_url && <img src={page.picture_url} alt="" className="mb-2 h-10 w-10 rounded-full object-cover" referrerPolicy="no-referrer" />}
                 <span className="block font-medium text-white">{page.display_name}</span>
                 <span className="mt-1 block break-all text-xs text-gray-500">Page ID: {page.external_account_id}</span>
               </span>
@@ -363,11 +364,32 @@ const FacebookNotificationChannels: React.FC = () => {
                 onChange={() => setSelectedChannelId(channel.id)}
                 className="accent-blue-500"
               />
+              {channel.page_picture_url && <img src={channel.page_picture_url} alt="" className="h-10 w-10 shrink-0 rounded-full object-cover" referrerPolicy="no-referrer" />}
               <div className="min-w-0 flex-1">
                 <p className="truncate text-sm font-medium text-white">{channel.page_name}</p>
                 <p className="text-xs capitalize text-gray-400">{channel.status.replace('_', ' ')}</p>
                 {channel.last_error && <p className="mt-1 text-xs text-amber-300">{channel.last_error}</p>}
                 {channel.last_published_at && <p className="mt-1 text-xs text-gray-500">Last update: {new Date(channel.last_published_at).toLocaleString()}</p>}
+                <label className="mt-2 flex items-center gap-2 text-xs text-gray-300">
+                  <input
+                    type="checkbox"
+                    checked={channel.auto_announce_live}
+                    disabled={busy || channel.status !== 'connected'}
+                    onChange={(event) => {
+                      const enabled = event.target.checked;
+                      setBusy(true);
+                      setMessage('');
+                      void facebookNotificationChannels.setLiveAnnouncement(channel.id, enabled).then(({ channel: updated }) => {
+                        setChannels((current) => current.map((item) => item.id === updated.id ? updated : item));
+                        setMessage(enabled ? `Live-stream announcements enabled for ${channel.page_name}.` : `Live-stream announcements disabled for ${channel.page_name}.`);
+                      }).catch((error) => {
+                        setMessage(error instanceof Error ? error.message : 'Could not update the live announcement setting.');
+                      }).finally(() => setBusy(false));
+                    }}
+                    className="accent-blue-500"
+                  />
+                  Announce when my stream goes live
+                </label>
               </div>
               <button
                 type="button"

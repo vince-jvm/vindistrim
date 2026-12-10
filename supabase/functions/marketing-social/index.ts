@@ -1,5 +1,6 @@
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
 import { Image } from 'https://deno.land/x/imagescript@1.3.0/mod.ts';
+import { buildMetaBusinessLoginUrl } from '../_shared/metaBusinessLogin.ts';
 
 const corsHeaders = {
   'Access-Control-Allow-Origin': '*',
@@ -9,13 +10,19 @@ const corsHeaders = {
 const json = (body: unknown, status = 200) =>
   new Response(JSON.stringify(body), { status, headers: { ...corsHeaders, 'Content-Type': 'application/json' } });
 const GRAPH = 'https://graph.facebook.com';
+const GRAPH_VIDEO = 'https://graph-video.facebook.com';
 const text = (value: unknown, max = 2200) => typeof value === 'string' ? value.trim().slice(0, max) : '';
 const safeError = (error: unknown) => error instanceof Error ? error.message.slice(0, 800) : 'Social publishing failed.';
+const requiresMetaReconnect = (error: unknown) => {
+  const providerError = error as { providerStatus?: unknown; providerCode?: unknown };
+  return Number(providerError?.providerStatus) === 401
+    || [10, 190, 200].includes(Number(providerError?.providerCode));
+};
 const authorizationError = (message: string, status: number) => Object.assign(new Error(message), { httpStatus: status });
 const facebookChannelActions = new Set([
   'facebook_channel_oauth_start', 'facebook_channel_oauth_complete', 'facebook_channel_connect',
   'facebook_channel_oauth_finish', 'facebook_channel_list', 'facebook_channel_disconnect',
-  'facebook_channel_publish',
+  'facebook_channel_publish', 'facebook_channel_set_live_announcements',
 ]);
 const isFacebookChannelSchemaError = (error: unknown) => {
   const detail = error as { code?: unknown; message?: unknown; details?: unknown };
@@ -33,9 +40,15 @@ type DiscoveredAccount = {
   display_name: string;
   page_id: string;
   token: string;
+  user_access_token?: string;
+  picture_url?: string | null;
+  page_tasks?: string[];
   expires_at: string | null;
   permissions: string[];
 };
+
+const hasPageTask = (tasks: unknown, task: string) =>
+  Array.isArray(tasks) && (tasks.includes(task) || tasks.includes(`PROFILE_PLUS_${task}`) || tasks.includes('PROFILE_PLUS_FULL_CONTROL'));
 
 const base64ToBytes = (value: string) => Uint8Array.from(atob(value), (character) => character.charCodeAt(0));
 const bytesToBase64 = (value: Uint8Array) => btoa(String.fromCharCode(...value));
@@ -73,13 +86,23 @@ const graphVersion = () => {
   if (!/^v\d+\.\d+$/.test(version)) throw new Error('Set META_GRAPH_API_VERSION to a supported Graph API version.');
   return version;
 };
+const businessLoginConfigurationId = (purpose: 'facebook_channel' | 'marketing') => {
+  const secretName = purpose === 'facebook_channel'
+    ? 'META_FACEBOOK_PAGE_CONFIG_ID'
+    : 'META_MARKETING_SOCIAL_CONFIG_ID';
+  const configurationId = Deno.env.get(secretName)?.trim() || '';
+  if (!configurationId) throw new Error(`Configure ${secretName} for Facebook Login for Business.`);
+  return configurationId;
+};
 const oauthConfig = () => {
   const appId = Deno.env.get('META_APP_ID') || '';
   const appSecret = Deno.env.get('META_APP_SECRET') || '';
   const redirectUri = Deno.env.get('META_OAUTH_REDIRECT_URI') || '';
   if (!appId || !appSecret || !redirectUri) throw new Error('Configure META_APP_ID, META_APP_SECRET, and META_OAUTH_REDIRECT_URI.');
   const redirect = new URL(redirectUri);
-  if (redirect.protocol !== 'https:' && redirect.hostname !== 'localhost') throw new Error('META_OAUTH_REDIRECT_URI must use HTTPS.');
+  if (redirect.protocol !== 'https:' && !(redirect.protocol === 'http:' && redirect.hostname === 'localhost')) {
+    throw new Error('META_OAUTH_REDIRECT_URI must use HTTPS, except for local HTTP development.');
+  }
   return { appId, appSecret, redirectUri: redirect.toString() };
 };
 const exchangeMetaCode = async (code: string, includeInstagram: boolean): Promise<DiscoveredAccount[]> => {
@@ -103,32 +126,36 @@ const exchangeMetaCode = async (code: string, includeInstagram: boolean): Promis
     .filter((entry: Record<string, unknown>) => entry.status === 'granted')
     .map((entry: Record<string, unknown>) => String(entry.permission));
   const pageFields = includeInstagram
-    ? 'id,name,access_token,tasks,instagram_business_account{id,username}'
-    : 'id,name,access_token,tasks';
+    ? 'id,name,access_token,tasks,picture{url},instagram_business_account{id,username}'
+    : 'id,name,access_token,tasks,picture{url}';
   const pageData = await graphRequest(`me/accounts?fields=${pageFields}`, longToken.access_token);
   const expiry = Number(longToken.expires_in || shortToken.expires_in) || 60 * 24 * 60 * 60;
   const expiresAt = new Date(Date.now() + expiry * 1000).toISOString();
   const discovered: DiscoveredAccount[] = [];
   for (const page of pageData.data || []) {
-    if (!page.id || !page.access_token || !Array.isArray(page.tasks) || !page.tasks.includes('CREATE_CONTENT')) continue;
+    if (!page.id || !page.access_token || !hasPageTask(page.tasks, 'CREATE_CONTENT')) continue;
     const pageId = String(page.id);
     const pageToken = String(page.access_token);
     discovered.push({
       platform: 'facebook', external_account_id: pageId, display_name: String(page.name || 'Facebook Page'),
-      page_id: pageId, token: pageToken, expires_at: expiresAt, permissions,
+      page_id: pageId, token: pageToken, user_access_token: longToken.access_token,
+      picture_url: typeof page.picture?.data?.url === 'string' ? page.picture.data.url : null,
+      page_tasks: page.tasks,
+      expires_at: expiresAt, permissions,
     });
     if (includeInstagram && page.instagram_business_account?.id) {
       discovered.push({
         platform: 'instagram', external_account_id: String(page.instagram_business_account.id),
         display_name: String(page.instagram_business_account.username || page.name || 'Instagram professional account'),
-        page_id: pageId, token: pageToken, expires_at: expiresAt, permissions,
+        page_id: pageId, token: pageToken, user_access_token: longToken.access_token,
+        picture_url: null, page_tasks: page.tasks, expires_at: expiresAt, permissions,
       });
     }
   }
   return discovered;
 };
-const graphRequest = async (path: string, token: string, init?: RequestInit) => {
-  const url = new URL(`${GRAPH}/${graphVersion()}/${path.replace(/^\/+/, '')}`);
+const graphRequestAt = async (baseUrl: string, path: string, token: string, init?: RequestInit) => {
+  const url = new URL(`${baseUrl}/${graphVersion()}/${path.replace(/^\/+/, '')}`);
   let response: Response;
   try {
     response = await fetch(url, {
@@ -149,6 +176,68 @@ const graphRequest = async (path: string, token: string, init?: RequestInit) => 
     throw result;
   }
   return body;
+};
+const graphRequest = (path: string, token: string, init?: RequestInit) =>
+  graphRequestAt(GRAPH, path, token, init);
+const uploadFacebookVideoHandle = async (
+  db: ReturnType<typeof createClient>,
+  assetPath: string,
+  userAccessToken: string,
+) => {
+  const appId = Deno.env.get('META_APP_ID') || '';
+  if (!appId || !userAccessToken) throw new Error('Facebook video upload requires the configured Meta App ID and an active User access token.');
+  const { data: file, error: downloadError } = await db.storage.from('marketing-studio').download(assetPath);
+  if (downloadError || !file) throw downloadError || new Error('Could not read the private video asset.');
+  if (file.type !== 'video/mp4' || file.size > 25 * 1024 * 1024) {
+    throw new Error('Facebook video upload requires an MP4 no larger than the Marketing Studio 25 MB storage limit.');
+  }
+  const bytes = new Uint8Array(await file.arrayBuffer());
+  const sessionUrl = new URL(`${GRAPH}/${graphVersion()}/${encodeURIComponent(appId)}/uploads`);
+  sessionUrl.search = new URLSearchParams({
+    file_name: assetPath.split('/').pop() || 'video.mp4',
+    file_length: String(bytes.byteLength),
+    file_type: 'video/mp4',
+    access_token: userAccessToken,
+  }).toString();
+  let sessionResponse: Response;
+  try {
+    sessionResponse = await fetch(sessionUrl, { method: 'POST', signal: AbortSignal.timeout(30000) });
+  } catch (error) {
+    const failure = new Error(safeError(error));
+    Object.assign(failure, { providerStatus: 0 });
+    throw failure;
+  }
+  const session = await sessionResponse.json().catch(() => ({}));
+  if (!sessionResponse.ok || typeof session.id !== 'string') {
+    const failure = new Error(text(session.error?.message, 500) || `Meta video upload session failed (${sessionResponse.status}).`);
+    Object.assign(failure, { providerStatus: sessionResponse.status, providerCode: Number(session.error?.code) || 0 });
+    throw failure;
+  }
+
+  let uploadResponse: Response;
+  try {
+    uploadResponse = await fetch(`${GRAPH}/${graphVersion()}/${session.id}`, {
+      method: 'POST',
+      headers: {
+        Authorization: `OAuth ${userAccessToken}`,
+        'Content-Type': 'application/octet-stream',
+        file_offset: '0',
+      },
+      body: bytes,
+      signal: AbortSignal.timeout(90000),
+    });
+  } catch (error) {
+    const failure = new Error(safeError(error));
+    Object.assign(failure, { providerStatus: 0 });
+    throw failure;
+  }
+  const uploaded = await uploadResponse.json().catch(() => ({}));
+  if (!uploadResponse.ok || typeof uploaded.h !== 'string') {
+    const failure = new Error(text(uploaded.error?.message, 500) || `Meta video upload failed (${uploadResponse.status}).`);
+    Object.assign(failure, { providerStatus: uploadResponse.status, providerCode: Number(uploaded.error?.code) || 0 });
+    throw failure;
+  }
+  return uploaded.h as string;
 };
 const assertAuthenticated = async (db: ReturnType<typeof createClient>, token: string) => {
   if (!token) throw authorizationError('Authentication required.', 401);
@@ -213,8 +302,8 @@ const validateSocialAsset = async (
     if (image.width < 320 || image.height < 320 || ratio < 0.8 || ratio > 1.91) {
       throw new Error('Image dimensions are outside the supported feed range. Use at least 320 x 320 pixels and an aspect ratio between 4:5 and 1.91:1.');
     }
-  } else if (!assetPath.toLowerCase().endsWith('.mp4') || media.size > 100 * 1024 * 1024 || media.type !== 'video/mp4') {
-    throw new Error('Social video must be an MP4 no larger than 100 MB.');
+  } else if (!assetPath.toLowerCase().endsWith('.mp4') || media.size > 25 * 1024 * 1024 || media.type !== 'video/mp4') {
+    throw new Error('Social video must be an MP4 no larger than the Marketing Studio 25 MB storage limit.');
   }
 };
 
@@ -225,11 +314,32 @@ const listStudioProjects = async (db: ReturnType<typeof createClient>) => {
     .order('updated_at', { ascending: false })
     .limit(100);
   if (error) throw error;
+  const projectIds = (data || []).map((project: Record<string, unknown>) => String(project.id));
+  const { data: imageAssets, error: assetError } = projectIds.length
+    ? await db.from('marketing_studio_assets').select('project_id,storage_path')
+      .in('project_id', projectIds).eq('asset_kind', 'generated_image')
+      .order('created_at', { ascending: false }).limit(500)
+    : { data: [], error: null };
+  if (assetError) throw assetError;
+  const imagePathsByProject = new Map<string, string[]>();
+  for (const asset of imageAssets || []) {
+    const projectId = String(asset.project_id);
+    const paths = imagePathsByProject.get(projectId) || [];
+    if (paths.length < 10 && !paths.includes(String(asset.storage_path))) {
+      paths.push(String(asset.storage_path));
+      imagePathsByProject.set(projectId, paths);
+    }
+  }
   const projects = await Promise.all((data || []).map(async (project: Record<string, unknown>) => {
     const config = project.config && typeof project.config === 'object' ? project.config as Record<string, unknown> : {};
     const videoPath = typeof config.videoPath === 'string' ? config.videoPath : '';
-    const imagePath = typeof config.generatedImagePath === 'string' ? config.generatedImagePath : '';
+    const configuredImagePath = typeof config.generatedImagePath === 'string' ? config.generatedImagePath : '';
+    const imagePath = configuredImagePath || imagePathsByProject.get(String(project.id))?.[0] || '';
     const assetPath = videoPath || imagePath;
+    const imagePaths = imagePath
+      ? [...new Set([imagePath, ...(imagePathsByProject.get(String(project.id)) || [])])].slice(0, 10)
+      : imagePathsByProject.get(String(project.id)) || [];
+    const imagePreviews: Array<{ path: string; preview_url: string | null }> = [];
     let previewUrl: string | null = null;
     if (assetPath) {
       if (!isOwnedStudioPath(assetPath, String(project.user_id), String(project.id))) throw new Error('Studio project contains an invalid private asset path.');
@@ -241,6 +351,8 @@ const listStudioProjects = async (db: ReturnType<typeof createClient>) => {
       id: project.id, title: project.title, project_type: project.project_type, updated_at: project.updated_at,
       media_type: videoPath ? 'video' : imagePath ? 'image' : 'text',
       asset_path: assetPath || null,
+      asset_paths: imagePaths,
+      asset_previews: imagePreviews,
       preview_url: previewUrl,
       caption: [config.headline, config.caption].filter((part) => typeof part === 'string' && part.trim()).join('\n\n'),
     };
@@ -261,14 +373,14 @@ const validateVideoCompatibility = (config: Record<string, unknown>, platform: s
   }
 };
 
-const publishJob = async (db: ReturnType<typeof createClient>, job: Record<string, any>) => {
+const publishJob = async (db: ReturnType<typeof createClient>, job: Record<string, unknown>) => {
   const { data: account, error: accountError } = await db.from('marketing_social_accounts')
     .select('id,platform,external_account_id,display_name,token_ciphertext,token_expires_at,status')
     .eq('id', job.account_id).maybeSingle();
   if (accountError) throw accountError;
   if (!account || account.status !== 'connected') throw new Error('The selected social account is disconnected. Reconnect it before publishing.');
   if (job.media_type === 'video') {
-    const { data: project, error: projectError } = await db.from('marketing_studio_projects').select('config').eq('id', job.project_id).maybeSingle();
+    const { data: project, error: projectError } = await db.from('marketing_studio_projects').select('config,title').eq('id', job.project_id).maybeSingle();
     if (projectError) throw projectError;
     if (!project?.config || typeof project.config !== 'object') throw new Error('The Studio project configuration is unavailable.');
     validateVideoCompatibility(project.config as Record<string, unknown>, account.platform);
@@ -279,33 +391,89 @@ const publishJob = async (db: ReturnType<typeof createClient>, job: Record<strin
     if (expiryError) throw expiryError;
     throw new Error('Social account authorization expired. Reconnect the account before publishing.');
   }
-  const token = (await decrypt<{ access_token: string }>(account.token_ciphertext, `${account.platform}:${account.external_account_id}`)).access_token;
-  let mediaUrl: string | null = null;
-  if (job.asset_path) {
-    if (job.media_type === 'image' || job.media_type === 'video') await validateSocialAsset(db, job.asset_path, job.media_type);
-    const { data: signed, error: signError } = await db.storage.from('marketing-studio').createSignedUrl(job.asset_path, 3600);
+  const credentials = await decrypt<{ access_token: string; user_access_token?: string }>(
+    account.token_ciphertext, `${account.platform}:${account.external_account_id}`,
+  );
+  const token = credentials.access_token;
+  const assetPaths = Array.isArray(job.asset_paths) && job.asset_paths.length
+    ? job.asset_paths.map((path) => {
+      if (typeof path !== 'string') throw new Error('The saved post contains an invalid media path.');
+      return path;
+    })
+    : typeof job.asset_path === 'string' && job.asset_path ? [job.asset_path] : [];
+  const mediaUrls: string[] = [];
+  for (const assetPath of assetPaths) {
+    if (job.media_type === 'image' || job.media_type === 'video') await validateSocialAsset(db, assetPath, job.media_type);
+    if (account.platform === 'facebook' && job.media_type === 'video') {
+      mediaUrls.push('');
+      continue;
+    }
+    const { data: signed, error: signError } = await db.storage.from('marketing-studio').createSignedUrl(assetPath, 3600);
     if (signError || !signed) throw signError || new Error('Could not create a secure media link.');
-    mediaUrl = signed.signedUrl;
+    mediaUrls.push(signed.signedUrl);
+  }
+  const mediaUrl = mediaUrls[0] || null;
+  const linkUrl = typeof job.link_url === 'string' ? job.link_url : '';
+  if (linkUrl) {
+    const parsedLink = new URL(linkUrl);
+    if (!['https:', 'http:'].includes(parsedLink.protocol) || parsedLink.username || parsedLink.password) {
+      throw new Error('The saved post link is not a valid public web URL.');
+    }
   }
   if (account.platform === 'facebook') {
     let result: Record<string, string>;
-    if (job.media_type === 'image' && mediaUrl) {
+    if (job.media_type === 'image' && mediaUrls.length > 1) {
+      if (mediaUrls.length > 10) throw new Error('Facebook multi-image posts support at most 10 images.');
+      const photoIds: string[] = [];
+      for (const url of mediaUrls) {
+        const photo = await graphRequest(`${encodeURIComponent(account.external_account_id)}/photos`, token, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ url, published: false }),
+        });
+        if (typeof photo.id !== 'string') throw new Error('Meta did not return an image identifier for the multi-image post.');
+        photoIds.push(photo.id);
+      }
+      const postBody = new URLSearchParams({ message: [job.caption, linkUrl].filter(Boolean).join('\n\n') });
+      photoIds.forEach((media_fbid, index) => {
+        postBody.set(`attached_media[${index}]`, JSON.stringify({ media_fbid }));
+      });
+      result = await graphRequest(`${encodeURIComponent(account.external_account_id)}/feed`, token, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+        body: postBody,
+      });
+    } else if (job.media_type === 'image' && mediaUrl) {
       result = await graphRequest(`${encodeURIComponent(account.external_account_id)}/photos`, token, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ url: mediaUrl, caption: job.caption, published: true }),
+        body: JSON.stringify({ url: mediaUrl, caption: [job.caption, linkUrl].filter(Boolean).join('\n\n'), published: true }),
       });
-    } else if (job.media_type === 'video' && mediaUrl) {
-      result = await graphRequest(`${encodeURIComponent(account.external_account_id)}/videos`, token, {
+    } else if (job.media_type === 'video' && assetPaths.length) {
+      const videoAssetPath = assetPaths[0];
+      if (!videoAssetPath) throw new Error('The Facebook video asset is missing.');
+      const videoHandle = await uploadFacebookVideoHandle(db, videoAssetPath, credentials.user_access_token || '');
+      const { data: project, error: projectError } = await db.from('marketing_studio_projects')
+        .select('title').eq('id', job.project_id).maybeSingle();
+      if (projectError) throw projectError;
+      const videoBody = new URLSearchParams({
+        title: text(project?.title, 200) || 'VindiStream video',
+        description: [job.caption, linkUrl].filter(Boolean).join('\n\n'),
+        fbuploader_video_file_chunk: videoHandle,
+      });
+      result = await graphRequestAt(GRAPH_VIDEO, `${encodeURIComponent(account.external_account_id)}/videos`, token, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ file_url: mediaUrl, description: job.caption, published: true }),
+        headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+        body: videoBody.toString(),
       });
     } else {
       result = await graphRequest(`${encodeURIComponent(account.external_account_id)}/feed`, token, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ message: job.caption }),
+        body: JSON.stringify({
+          message: job.caption,
+          ...(linkUrl ? { link: linkUrl } : {}),
+        }),
       });
     }
     const postId = result.post_id || result.id;
@@ -327,13 +495,33 @@ const publishJob = async (db: ReturnType<typeof createClient>, job: Record<strin
   if (job.media_type === 'text' || !mediaUrl) throw new Error('Instagram professional accounts require an image or video creative.');
   const isVideo = job.media_type === 'video';
   if (isVideo && !mediaUrl.match(/\.(mp4)(\?|$)/i)) throw new Error('Instagram video publishing currently accepts MP4 assets only.');
-  const creation = await graphRequest(`${encodeURIComponent(account.external_account_id)}/media`, token, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(isVideo
-      ? { media_type: 'REELS', video_url: mediaUrl, caption: job.caption, share_to_feed: true }
-      : { image_url: mediaUrl, caption: job.caption }),
-  });
+  let creation: Record<string, unknown>;
+  if (!isVideo && mediaUrls.length > 1) {
+    if (mediaUrls.length > 10) throw new Error('Instagram carousel posts support at most 10 images.');
+    const children: string[] = [];
+    for (const imageUrl of mediaUrls) {
+      const child = await graphRequest(`${encodeURIComponent(account.external_account_id)}/media`, token, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ image_url: imageUrl, is_carousel_item: true }),
+      });
+      if (typeof child.id !== 'string') throw new Error('Instagram returned no carousel image identifier.');
+      children.push(child.id);
+    }
+    creation = await graphRequest(`${encodeURIComponent(account.external_account_id)}/media`, token, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ media_type: 'CAROUSEL', children: children.join(','), caption: job.caption }),
+    });
+  } else {
+    creation = await graphRequest(`${encodeURIComponent(account.external_account_id)}/media`, token, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(isVideo
+        ? { media_type: 'REELS', video_url: mediaUrl, caption: job.caption, share_to_feed: true }
+        : { image_url: mediaUrl, caption: job.caption }),
+    });
+  }
   if (!creation.id) throw new Error('Instagram returned no media container identifier.');
   const { error: containerUpdateError } = await db.from('marketing_social_publish_jobs').update({
     status: 'processing', provider_state: { instagram_container_id: creation.id, waiting_for_media: true },
@@ -348,7 +536,7 @@ const processDueJobs = async (db: ReturnType<typeof createClient>) => {
   const { error: cleanupError } = await db.from('marketing_social_oauth_states').delete().lt('expires_at', new Date().toISOString());
   if (cleanupError) throw cleanupError;
   const { data: due, error } = await db.from('marketing_social_publish_jobs')
-    .select('id,project_id,account_id,campaign_id,media_type,asset_path,caption,status,approval_status,scheduled_at,attempts,provider_state,claimed_at')
+    .select('id,project_id,account_id,campaign_id,media_type,asset_path,asset_paths,link_url,caption,status,approval_status,scheduled_at,attempts,provider_state,claimed_at')
     .in('status', ['pending', 'scheduled', 'processing'])
     .in('approval_status', ['approved', 'not_required'])
     .lte('scheduled_at', new Date().toISOString())
@@ -467,11 +655,133 @@ const processDueJobs = async (db: ReturnType<typeof createClient>) => {
         updated_at: new Date().toISOString(),
       }).eq('id', job.id).eq('status', 'processing');
       if (jobUpdateError) throw jobUpdateError;
-      const { error: accountUpdateError } = await db.from('marketing_social_accounts').update({ last_error: safeError(error), updated_at: new Date().toISOString() }).eq('id', job.account_id);
+      const { error: accountUpdateError } = await db.from('marketing_social_accounts').update({
+        ...(requiresMetaReconnect(error)
+          ? { status: 'reconnect_required', last_error: 'Meta authorization expired, was revoked, or no longer grants required permissions.' }
+          : { last_error: safeError(error) }),
+        updated_at: new Date().toISOString(),
+      }).eq('id', job.account_id);
       if (accountUpdateError) throw accountUpdateError;
     }
   }
   return { processed, paused: false };
+};
+
+const processDueFacebookLiveAnnouncements = async (db: ReturnType<typeof createClient>) => {
+  const staleBefore = new Date(Date.now() - 10 * 60_000).toISOString();
+  const { error: staleError } = await db.from('facebook_live_announcement_jobs')
+    .update({
+      status: 'unknown',
+      last_error: 'Worker stopped before confirming publication. Verify the Facebook Page before retrying.',
+      updated_at: new Date().toISOString(),
+    })
+    .eq('status', 'processing').lt('processing_started_at', staleBefore);
+  if (staleError) throw staleError;
+  const { data: jobs, error: claimError } = await db.rpc('claim_facebook_live_announcement_jobs', { p_limit: 20 });
+  if (claimError) throw claimError;
+  let published = 0;
+  let failed = 0;
+  for (const job of jobs || []) {
+    let publicationConfirmed = false;
+    try {
+      const { data: channel, error: channelError } = await db.from('facebook_notification_channels')
+        .select('id,user_id,target_type,target_id,page_id,token_ciphertext,token_expires_at,permissions,status,auto_announce_live')
+        .eq('id', job.channel_id).eq('user_id', job.user_id).maybeSingle();
+      if (channelError) throw channelError;
+      if (!channel || channel.status !== 'connected' || !channel.auto_announce_live
+        || !channel.permissions?.includes('pages_manage_posts')) {
+        const { error: cancelError } = await db.from('facebook_live_announcement_jobs')
+          .update({ status: 'cancelled', last_error: 'The Page is disconnected or live announcements are disabled.', updated_at: new Date().toISOString() })
+          .eq('id', job.id).eq('status', 'processing');
+        if (cancelError) throw cancelError;
+        continue;
+      }
+      if (channel.token_expires_at && Date.parse(channel.token_expires_at) <= Date.now()) {
+        const { error: expireError } = await db.from('facebook_notification_channels')
+          .update({ status: 'reconnect_required', last_error: 'Access token expired.', updated_at: new Date().toISOString() })
+          .eq('id', channel.id);
+        if (expireError) throw expireError;
+        throw new Error('Facebook Page authorization expired. Reconnect the Page before publishing live announcements.');
+      }
+      const context = `facebook-notification:${channel.user_id}:${channel.target_type}:${channel.target_id}:${channel.page_id}`;
+      const token = (await decrypt<{ access_token: string }>(channel.token_ciphertext, context)).access_token;
+      const { data: profile, error: profileError } = await db.from('profiles')
+        .select('full_name,name').eq('id', job.user_id).maybeSingle();
+      if (profileError) throw profileError;
+      const hostName = text(profile?.full_name || profile?.name, 120) || 'A VindiStream host';
+      const streamTitle = text(job.stream_title, 300) || 'Live now';
+      const watchUrl = new URL('https://www.vindistream.com/');
+      watchUrl.searchParams.set('view', 'viewer');
+      watchUrl.searchParams.set('stream', String(job.stream_id));
+      const caption = `${hostName} is live on VindiStream: ${streamTitle}\nWatch here: ${watchUrl.toString()}`;
+      let result: Record<string, string>;
+      if (typeof job.thumbnail_url === 'string' && job.thumbnail_url) {
+        const thumbnailUrl = new URL(job.thumbnail_url);
+        if (thumbnailUrl.protocol !== 'https:' || thumbnailUrl.username || thumbnailUrl.password) {
+          throw new Error('The saved stream thumbnail is not a valid public HTTPS image URL.');
+        }
+        result = await graphRequest(`${encodeURIComponent(channel.page_id)}/photos`, token, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ url: thumbnailUrl.toString(), caption, published: true }),
+        });
+      } else {
+        result = await graphRequest(`${encodeURIComponent(channel.page_id)}/feed`, token, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ message: caption, link: watchUrl.toString() }),
+        });
+      }
+      const postId = result.post_id || result.id;
+      if (!postId) throw new Error('Meta returned no Facebook post identifier; publication was not confirmed.');
+      publicationConfirmed = true;
+      let publishedUrl: string | null = null;
+      try {
+        const post = await graphRequest(`${encodeURIComponent(postId)}?fields=permalink_url`, token);
+        publishedUrl = typeof post.permalink_url === 'string' ? post.permalink_url : null;
+      } catch (error) {
+        console.warn('Facebook live announcement was published, but permalink lookup failed:', safeError(error));
+      }
+      const { error: updateError } = await db.from('facebook_live_announcement_jobs')
+        .update({
+          status: 'published', external_post_id: postId, published_url: publishedUrl,
+          last_error: null, updated_at: new Date().toISOString(),
+        })
+        .eq('id', job.id).eq('status', 'processing');
+      if (updateError) throw updateError;
+      const { error: channelUpdateError } = await db.from('facebook_notification_channels')
+        .update({ last_published_at: new Date().toISOString(), last_error: null, updated_at: new Date().toISOString() })
+        .eq('id', channel.id);
+      if (channelUpdateError) throw channelUpdateError;
+      published++;
+    } catch (error) {
+      const status = Number((error as { providerStatus?: number })?.providerStatus);
+      const attempts = Number(job.attempts);
+      const outcomeUnknown = publicationConfirmed || status >= 500 || status === 0;
+      const nextStatus = status === 429 && attempts < 3 && !outcomeUnknown ? 'pending' : outcomeUnknown ? 'unknown' : 'failed';
+      const errorMessage = safeError(error);
+      const { error: jobError } = await db.from('facebook_live_announcement_jobs')
+        .update({
+          status: nextStatus,
+          last_error: errorMessage,
+          ...(nextStatus === 'pending' ? { next_attempt_at: new Date(Date.now() + attempts * 60_000).toISOString() } : {}),
+          updated_at: new Date().toISOString(),
+        })
+        .eq('id', job.id).eq('status', 'processing');
+      if (jobError) throw jobError;
+      const { error: channelUpdateError } = await db.from('facebook_notification_channels')
+        .update({
+          ...(requiresMetaReconnect(error)
+            ? { status: 'reconnect_required', last_error: 'Meta authorization expired, was revoked, or no longer grants required permissions.' }
+            : { last_error: errorMessage }),
+          updated_at: new Date().toISOString(),
+        })
+        .eq('id', job.channel_id);
+      if (channelUpdateError) throw channelUpdateError;
+      failed++;
+    }
+  }
+  return { processed: (jobs || []).length, published, failed };
 };
 
 Deno.serve(async (request) => {
@@ -490,7 +800,9 @@ Deno.serve(async (request) => {
     if (action === 'run_due') {
       const cronSecret = Deno.env.get('AI_MARKETING_CRON_SECRET');
       if (!cronSecret || request.headers.get('x-cron-secret') !== cronSecret) return json({ error: 'Scheduled publishing authentication failed.' }, 401);
-      return json(await processDueJobs(db));
+      const social = await processDueJobs(db);
+      const facebookLive = await processDueFacebookLiveAnnouncements(db);
+      return json({ ...social, facebook_live_announcements: facebookLive });
     }
     const authorization = request.headers.get('authorization') || '';
     const bearerToken = authorization.replace(/^Bearer\s+/i, '');
@@ -506,6 +818,7 @@ Deno.serve(async (request) => {
     }
     if (action === 'facebook_channel_oauth_start') {
       const { appId, redirectUri } = oauthConfig();
+      const configurationId = businessLoginConfigurationId('facebook_channel');
       const stateBytes = crypto.getRandomValues(new Uint8Array(32));
       const state = bytesToBase64(stateBytes).replaceAll('+', '-').replaceAll('/', '_').replaceAll('=', '');
       const stateHash = await hashState(state);
@@ -514,11 +827,11 @@ Deno.serve(async (request) => {
         user_id: user.id, state_hash: stateHash, expires_at: expiresAt, purpose: 'facebook_channel',
       });
       if (error) throw error;
-      const params = new URLSearchParams({
-        client_id: appId, redirect_uri: redirectUri, state, response_type: 'code',
-        scope: 'pages_show_list,pages_read_engagement,pages_manage_posts',
+      return json({
+        authorization_url: buildMetaBusinessLoginUrl({
+          appId, configurationId, graphVersion: graphVersion(), redirectUri, state,
+        }),
       });
-      return json({ authorization_url: `https://www.facebook.com/${graphVersion()}/dialog/oauth?${params}` });
     }
     if (action === 'facebook_channel_oauth_complete') {
       const code = text(body.code, 4096);
@@ -544,8 +857,8 @@ Deno.serve(async (request) => {
       if (!updated) return json({ error: 'Facebook authorization was already consumed. Start the connection again.' }, 409);
       return json({
         oauth_session_id: oauthState.id,
-        accounts: facebookPages.map(({ external_account_id, display_name, permissions, expires_at }) => ({
-          external_account_id, display_name, permissions, expires_at,
+        accounts: facebookPages.map(({ external_account_id, display_name, permissions, expires_at, picture_url }) => ({
+          external_account_id, display_name, permissions, expires_at, picture_url,
         })),
       });
     }
@@ -574,6 +887,7 @@ Deno.serve(async (request) => {
       const { data: channel, error: upsertError } = await db.from('facebook_notification_channels').upsert({
         user_id: user.id, target_type: targetType, target_id: targetId,
         page_id: candidate.external_account_id, page_name: candidate.display_name,
+        page_picture_url: candidate.picture_url || null,
         token_ciphertext: await encrypt(
           { access_token: candidate.token },
           `facebook-notification:${user.id}:${targetType}:${targetId}:${candidate.external_account_id}`,
@@ -581,7 +895,7 @@ Deno.serve(async (request) => {
         token_expires_at: candidate.expires_at, permissions: candidate.permissions,
         status: 'connected', last_error: null, updated_at: new Date().toISOString(),
       }, { onConflict: 'user_id,target_type,target_id,page_id' })
-        .select('id,page_id,page_name,token_expires_at,permissions,status,last_published_at,last_error')
+        .select('id,page_id,page_name,page_picture_url,auto_announce_live,token_expires_at,permissions,status,last_published_at,last_error')
         .single();
       if (upsertError) throw upsertError;
       return json({ channel });
@@ -599,7 +913,7 @@ Deno.serve(async (request) => {
       if (!/^[0-9a-f-]{36}$/i.test(targetId)) return json({ error: 'A valid profile or store target is required.' }, 400);
       await assertFacebookTarget(db, user.id, targetType, targetId);
       const { data, error } = await db.from('facebook_notification_channels')
-        .select('id,page_id,page_name,status,token_expires_at,permissions,last_published_at,last_error')
+        .select('id,page_id,page_name,page_picture_url,auto_announce_live,status,token_expires_at,permissions,last_published_at,last_error')
         .eq('user_id', user.id).eq('target_type', targetType).eq('target_id', targetId)
         .neq('status', 'disconnected').order('created_at', { ascending: false });
       if (error) throw error;
@@ -608,12 +922,32 @@ Deno.serve(async (request) => {
     if (action === 'facebook_channel_disconnect') {
       const channelId = text(body.channel_id, 64);
       const { data, error } = await db.from('facebook_notification_channels')
-        .update({ status: 'disconnected', token_ciphertext: '', last_error: null, updated_at: new Date().toISOString() })
+        .update({ status: 'disconnected', token_ciphertext: '', auto_announce_live: false, last_error: null, updated_at: new Date().toISOString() })
         .eq('id', channelId).eq('user_id', user.id).neq('status', 'disconnected')
         .select('id,page_name').maybeSingle();
       if (error) throw error;
       if (!data) return json({ error: 'Facebook Page connection was not found.' }, 404);
       return json({ disconnected: true, page_name: data.page_name });
+    }
+    if (action === 'facebook_channel_set_live_announcements') {
+      const channelId = text(body.channel_id, 64);
+      const enabled = body.enabled === true;
+      if (!/^[0-9a-f-]{36}$/i.test(channelId)) return json({ error: 'A valid Facebook Page connection is required.' }, 400);
+      const { data: current, error: currentError } = await db.from('facebook_notification_channels')
+        .select('id,status,permissions').eq('id', channelId).eq('user_id', user.id).maybeSingle();
+      if (currentError) throw currentError;
+      if (!current) return json({ error: 'Facebook Page connection was not found.' }, 404);
+      if (enabled && (current.status !== 'connected' || !current.permissions?.includes('pages_manage_posts'))) {
+        return json({ error: 'Reconnect the Page and grant pages_manage_posts before enabling live announcements.' }, 409);
+      }
+      const { data: channel, error: updateError } = await db.from('facebook_notification_channels')
+        .update({ auto_announce_live: enabled, updated_at: new Date().toISOString() })
+        .eq('id', channelId).eq('user_id', user.id)
+        .select('id,page_id,page_name,page_picture_url,auto_announce_live,status,token_expires_at,permissions,last_published_at,last_error')
+        .maybeSingle();
+      if (updateError) throw updateError;
+      if (!channel) return json({ error: 'Facebook Page connection was not found.' }, 404);
+      return json({ channel });
     }
     if (action === 'facebook_channel_publish') {
       const channelId = text(body.channel_id, 64);
@@ -678,9 +1012,13 @@ Deno.serve(async (request) => {
           .update({ status: unknown ? 'unknown' : 'failed', error_message: errorMessage, updated_at: new Date().toISOString() })
           .eq('id', post.id);
         if (postUpdateError) throw postUpdateError;
-        if (providerStatus === 401 || (error as { providerCode?: number })?.providerCode === 190) {
+        if (requiresMetaReconnect(error)) {
           const { error: channelUpdateError } = await db.from('facebook_notification_channels')
-            .update({ status: 'reconnect_required', last_error: errorMessage, updated_at: new Date().toISOString() })
+            .update({
+              status: 'reconnect_required',
+              last_error: 'Meta authorization expired, was revoked, or no longer grants required permissions.',
+              updated_at: new Date().toISOString(),
+            })
             .eq('id', channel.id);
           if (channelUpdateError) throw channelUpdateError;
         }
@@ -722,18 +1060,18 @@ Deno.serve(async (request) => {
     }
     if (action === 'oauth_start') {
       const { appId, redirectUri } = oauthConfig();
+      const configurationId = businessLoginConfigurationId('marketing');
       const stateBytes = crypto.getRandomValues(new Uint8Array(32));
       const state = bytesToBase64(stateBytes).replaceAll('+', '-').replaceAll('/', '_').replaceAll('=', '');
       const stateHash = await hashState(state);
       const expiresAt = new Date(Date.now() + 10 * 60_000).toISOString();
       const { error } = await db.from('marketing_social_oauth_states').insert({ user_id: user.id, state_hash: stateHash, expires_at: expiresAt, purpose: 'marketing' });
       if (error) throw error;
-      const params = new URLSearchParams({
-        client_id: appId, redirect_uri: redirectUri, state,
-        response_type: 'code',
-        scope: 'pages_show_list,pages_read_engagement,pages_manage_posts,read_insights,instagram_basic,instagram_content_publish,instagram_manage_insights',
+      return json({
+        authorization_url: buildMetaBusinessLoginUrl({
+          appId, configurationId, graphVersion: graphVersion(), redirectUri, state,
+        }),
       });
-      return json({ authorization_url: `https://www.facebook.com/${graphVersion()}/dialog/oauth?${params}` });
     }
     if (action === 'oauth_complete') {
       const code = text(body.code, 4096);
@@ -751,11 +1089,16 @@ Deno.serve(async (request) => {
         .eq('id', oauthState.id).eq('status', 'pending').select('id').maybeSingle();
       if (updateError) throw updateError;
       if (!updated) return json({ error: 'OAuth state was already consumed. Start account connection again.' }, 409);
-      return json({ oauth_session_id: oauthState.id, accounts: discovered.map(({ platform, external_account_id, display_name, permissions, expires_at }) => ({ platform, external_account_id, display_name, permissions, expires_at })) });
+      return json({
+        oauth_session_id: oauthState.id,
+        accounts: discovered.map(({ platform, external_account_id, display_name, permissions, expires_at, picture_url }) => ({
+          platform, external_account_id, display_name, permissions, expires_at, picture_url,
+        })),
+      });
     }
     if (action === 'list_accounts') {
       const { data, error } = await db.from('marketing_social_accounts')
-        .select('id,platform,external_account_id,display_name,token_expires_at,permissions,status,last_synced_at,last_error,updated_at')
+        .select('id,platform,external_account_id,display_name,profile_picture_url,page_tasks,token_expires_at,permissions,status,last_synced_at,last_error,updated_at')
         .neq('status', 'disconnected').order('created_at', { ascending: false });
       if (error) throw error;
       return json({ accounts: data || [] });
@@ -803,11 +1146,16 @@ Deno.serve(async (request) => {
       const { data: account, error: upsertError } = await db.from('marketing_social_accounts').upsert({
         platform: candidate.platform, external_account_id: candidate.external_account_id,
         display_name: candidate.display_name,
-        token_ciphertext: await encrypt({ access_token: candidate.token }, `${candidate.platform}:${candidate.external_account_id}`),
+        token_ciphertext: await encrypt({
+          access_token: candidate.token,
+          user_access_token: candidate.user_access_token,
+        }, `${candidate.platform}:${candidate.external_account_id}`),
         token_expires_at: candidate.expires_at, permissions: candidate.permissions, status: 'connected',
-        connected_by: user.id, last_synced_at: new Date().toISOString(), last_error: null, updated_at: new Date().toISOString(),
+        connected_by: user.id, profile_picture_url: candidate.picture_url || null,
+        page_tasks: candidate.page_tasks || [],
+        last_synced_at: new Date().toISOString(), last_error: null, updated_at: new Date().toISOString(),
       }, { onConflict: 'platform,external_account_id' })
-        .select('id,platform,external_account_id,display_name,token_expires_at,permissions,status,last_synced_at,updated_at').single();
+        .select('id,platform,external_account_id,display_name,profile_picture_url,page_tasks,token_expires_at,permissions,status,last_synced_at,updated_at').single();
       if (upsertError) throw upsertError;
       const connectedIds = [...new Set([...(oauthState.connected_external_account_ids || []), `${candidate.platform}:${candidate.external_account_id}`])];
       const { error: selectionError } = await db.from('marketing_social_oauth_states')
@@ -849,9 +1197,31 @@ Deno.serve(async (request) => {
       return json({ disconnected: true });
     }
     if (action === 'list_projects') return json({ projects: await listStudioProjects(db) });
+    if (action === 'list_project_assets') {
+      const projectId = text(body.project_id, 64);
+      if (!/^[0-9a-f-]{36}$/i.test(projectId)) return json({ error: 'A valid Studio project is required.' }, 400);
+      const { data: project, error: projectError } = await db.from('marketing_studio_projects')
+        .select('id,user_id,config,status').eq('id', projectId).eq('status', 'completed').maybeSingle();
+      if (projectError) throw projectError;
+      if (!project) return json({ error: 'The completed Studio project was not found.' }, 404);
+      const { data: assets, error: assetsError } = await db.from('marketing_studio_assets')
+        .select('storage_path').eq('project_id', projectId).eq('asset_kind', 'generated_image')
+        .order('created_at', { ascending: false }).limit(10);
+      if (assetsError) throw assetsError;
+      const config = project.config && typeof project.config === 'object' ? project.config as Record<string, unknown> : {};
+      const configuredPath = typeof config.generatedImagePath === 'string' ? config.generatedImagePath : '';
+      const paths = [...new Set([configuredPath, ...(assets || []).map((asset: Record<string, unknown>) => String(asset.storage_path))].filter(Boolean))].slice(0, 10);
+      const previews = await Promise.all(paths.map(async (path) => {
+        if (!isOwnedStudioPath(path, String(project.user_id), String(project.id))) throw new Error('Studio project contains an invalid private image path.');
+        const { data: signed, error: signError } = await db.storage.from('marketing-studio').createSignedUrl(path, 600);
+        if (signError) throw signError;
+        return { path, preview_url: signed?.signedUrl || null };
+      }));
+      return json({ assets: previews });
+    }
     if (action === 'list_jobs') {
       const { data, error } = await db.from('marketing_social_publish_jobs')
-        .select('id,project_id,account_id,campaign_id,media_type,asset_path,caption,status,approval_status,scheduled_at,external_post_id,published_url,error_message,attempts,created_at,published_at,provider_state,marketing_social_accounts(platform,display_name,external_account_id),marketing_studio_projects(title)')
+        .select('id,project_id,account_id,campaign_id,media_type,asset_path,asset_paths,link_url,caption,status,approval_status,scheduled_at,external_post_id,published_url,error_message,attempts,created_at,published_at,provider_state,marketing_social_accounts(platform,display_name,external_account_id),marketing_studio_projects(title)')
         .order('scheduled_at', { ascending: false }).limit(100);
       if (error) throw error;
       return json({ jobs: data || [] });
@@ -863,35 +1233,86 @@ Deno.serve(async (request) => {
       if (error) throw error;
       return json({ metrics: data || [] });
     }
+    if (action === 'list_insight_history') {
+      const { data, error } = await db.from('marketing_social_insight_history')
+        .select('id,account_id,job_id,external_object_id,object_kind,metric_name,period_start,period_end,metric_value,captured_at,marketing_social_accounts(display_name)')
+        .order('period_end', { ascending: false }).limit(1500);
+      if (error) throw error;
+      return json({ snapshots: data || [] });
+    }
     if (action === 'sync_metrics') {
       const { data: publishedJobs, error: jobsError } = await db.from('marketing_social_publish_jobs')
-        .select('id,account_id,external_post_id,account:marketing_social_accounts(platform,external_account_id,token_ciphertext)')
+        .select('id,account_id,external_post_id,account:marketing_social_accounts(id,platform,external_account_id,token_ciphertext)')
         .eq('status', 'published').not('external_post_id', 'is', null)
         .order('published_at', { ascending: false }).limit(25);
       if (jobsError) throw jobsError;
       let synced = 0;
       let failed = 0;
+      const capturedOn = new Date().toISOString().slice(0, 10);
       for (const job of publishedJobs || []) {
         const account = Array.isArray(job.account) ? job.account[0] : job.account;
         if (!account) continue;
         try {
           const token = (await decrypt<{ access_token: string }>(account.token_ciphertext, `${account.platform}:${account.external_account_id}`)).access_token;
           const metricsResponse = account.platform === 'facebook'
-            ? await graphRequest(`${encodeURIComponent(job.external_post_id)}/insights?metric=post_impressions,post_engaged_users,post_clicks`, token)
+            ? await graphRequest(`${encodeURIComponent(job.external_post_id)}/insights?metric=post_media_view,post_total_media_view_unique,post_clicks`, token)
             : await graphRequest(`${encodeURIComponent(job.external_post_id)}/insights?metric=reach,likes,comments,saved,shares`, token);
           const values: Record<string, number> = {};
+          const snapshots: Array<Record<string, unknown>> = [];
+          let interactionsAvailable = account.platform !== 'facebook';
           for (const metric of metricsResponse.data || metricsResponse.insights?.data || []) {
-            const rawValue = Array.isArray(metric.values) ? metric.values[0]?.value : metric.value;
-            const value = Number(rawValue);
-            if (Number.isFinite(value) && value >= 0) values[String(metric.name)] = value;
+            const metricValues = Array.isArray(metric.values) ? metric.values : [{ value: metric.value }];
+            for (const point of metricValues) {
+              const value = Number(point?.value);
+              if (!Number.isFinite(value) || value < 0) continue;
+              values[String(metric.name)] = value;
+              const pointDate = typeof point?.end_time === 'string' && !Number.isNaN(Date.parse(point.end_time))
+                ? new Date(point.end_time).toISOString().slice(0, 10)
+                : capturedOn;
+              snapshots.push({
+                account_id: account.id, job_id: job.id, external_object_id: String(job.external_post_id),
+                object_kind: 'post', metric_name: String(metric.name), period_start: pointDate,
+                period_end: pointDate, metric_value: value,
+              });
+            }
           }
-          const reach = values.reach ?? null;
-          const impressions = values.post_impressions ?? values.impressions ?? null;
-          const engagement = values.post_engaged_users ?? (account.platform === 'instagram'
-            ? ['likes', 'comments', 'saved', 'shares'].reduce((total, key) => total + (values[key] || 0), 0)
-            : null);
+          if (account.platform === 'facebook') {
+            try {
+              const post = await graphRequest(
+                `${encodeURIComponent(job.external_post_id)}?fields=comments.summary(true),shares,reactions.summary(true)`,
+                token,
+              );
+              const interactionValues: Record<string, number> = {
+                post_reactions: Number(post.reactions?.summary?.total_count) || 0,
+                post_comments: Number(post.comments?.summary?.total_count) || 0,
+                post_shares: Number(post.shares?.count) || 0,
+              };
+              Object.assign(values, interactionValues);
+              interactionsAvailable = true;
+              for (const [metricName, metricValue] of Object.entries(interactionValues)) {
+                snapshots.push({
+                  account_id: account.id, job_id: job.id, external_object_id: String(job.external_post_id),
+                  object_kind: 'post', metric_name: metricName, period_start: capturedOn,
+                  period_end: capturedOn, metric_value: metricValue,
+                });
+              }
+            } catch (error) {
+              console.warn('Facebook reactions/comments/shares could not be retrieved:', safeError(error));
+            }
+          }
+          const reach = values.post_total_media_view_unique ?? values.reach ?? null;
+          const impressions = values.post_media_view ?? values.impressions ?? null;
+          const engagement = account.platform === 'facebook'
+            ? interactionsAvailable ? ['post_reactions', 'post_comments', 'post_shares'].reduce((total, key) => total + (values[key] || 0), 0) : null
+            : ['likes', 'comments', 'saved', 'shares'].reduce((total, key) => total + (values[key] || 0), 0);
           const clicks = values.post_clicks ?? values.clicks ?? null;
           if (!Object.keys(values).length) throw new Error('Meta did not return any supported post metrics.');
+          if (snapshots.length) {
+            const { error: historyError } = await db.from('marketing_social_insight_history').upsert(snapshots, {
+              onConflict: 'account_id,external_object_id,object_kind,metric_name,period_start,period_end',
+            });
+            if (historyError) throw historyError;
+          }
           const { error: metricError } = await db.from('marketing_social_post_metrics').upsert({
             job_id: job.id, platform: account.platform, reach, impressions, engagement, clicks,
             raw_metrics: values, synced_at: new Date().toISOString(), error_message: null,
@@ -904,10 +1325,76 @@ Deno.serve(async (request) => {
             job_id: job.id, platform: account.platform, raw_metrics: {}, synced_at: new Date().toISOString(), error_message: message,
           });
           if (metricError) throw metricError;
+          if (requiresMetaReconnect(error)) {
+            const { error: accountError } = await db.from('marketing_social_accounts')
+              .update({
+                status: 'reconnect_required',
+                last_error: 'Meta authorization expired, was revoked, or no longer grants required permissions.',
+                updated_at: new Date().toISOString(),
+              })
+              .eq('id', account.id);
+            if (accountError) throw accountError;
+          }
           failed++;
         }
       }
-      return json({ attempted: (publishedJobs || []).length, synced, failed });
+      const { data: facebookAccounts, error: facebookAccountsError } = await db.from('marketing_social_accounts')
+        .select('id,external_account_id,token_ciphertext,permissions,page_tasks,status')
+        .eq('platform', 'facebook').eq('status', 'connected').limit(30);
+      if (facebookAccountsError) throw facebookAccountsError;
+      let pageSnapshots = 0;
+      let pageFailed = 0;
+      const pageErrors: string[] = [];
+      for (const account of facebookAccounts || []) {
+        try {
+          if (!account.permissions?.includes('read_insights') || !account.permissions?.includes('pages_read_engagement')) {
+            throw new Error('Page insights require granted read_insights and pages_read_engagement permissions.');
+          }
+          if (!hasPageTask(account.page_tasks, 'ANALYZE')) {
+            throw new Error('The Facebook Page connection does not have the ANALYZE task required for Insights.');
+          }
+          const token = (await decrypt<{ access_token: string }>(account.token_ciphertext, `facebook:${account.external_account_id}`)).access_token;
+          const pageResponse = await graphRequest(
+            `${encodeURIComponent(account.external_account_id)}/insights?metric=page_media_view,page_total_media_view_unique,page_post_engagements&period=day&date_preset=last_28d`,
+            token,
+          );
+          const rows: Array<Record<string, unknown>> = [];
+          for (const metric of pageResponse.data || []) {
+            for (const point of Array.isArray(metric.values) ? metric.values : []) {
+              const value = Number(point?.value);
+              if (!Number.isFinite(value) || value < 0) continue;
+              const pointDate = typeof point?.end_time === 'string' && !Number.isNaN(Date.parse(point.end_time))
+                ? new Date(point.end_time).toISOString().slice(0, 10)
+                : capturedOn;
+              rows.push({
+                account_id: account.id, external_object_id: account.external_account_id, object_kind: 'page',
+                metric_name: String(metric.name), period_start: pointDate, period_end: pointDate, metric_value: value,
+              });
+            }
+          }
+          if (rows.length) {
+            const { error: historyError } = await db.from('marketing_social_insight_history').upsert(rows, {
+              onConflict: 'account_id,external_object_id,object_kind,metric_name,period_start,period_end',
+            });
+            if (historyError) throw historyError;
+            pageSnapshots += rows.length;
+          }
+        } catch (error) {
+          pageFailed++;
+          pageErrors.push(`${account.external_account_id}: ${safeError(error)}`);
+          if (requiresMetaReconnect(error)) {
+            const { error: accountError } = await db.from('marketing_social_accounts')
+              .update({
+                status: 'reconnect_required',
+                last_error: 'Meta authorization expired, was revoked, or no longer grants required permissions.',
+                updated_at: new Date().toISOString(),
+              })
+              .eq('id', account.id);
+            if (accountError) throw accountError;
+          }
+        }
+      }
+      return json({ attempted: (publishedJobs || []).length, synced, failed, page_snapshots: pageSnapshots, page_failed: pageFailed, page_errors: pageErrors });
     }
     if (action === 'generate_captions') {
       const brief = text(body.brief, 1200);
@@ -930,8 +1417,22 @@ Deno.serve(async (request) => {
       const scheduledAt = typeof body.scheduled_at === 'string' ? Date.parse(body.scheduled_at) : Number.NaN;
       const clientRequestId = text(body.idempotency_key, 64);
       const requestedCampaignId = text(body.campaign_id, 64);
+      const rawAssetPaths = Array.isArray(body.asset_paths) ? body.asset_paths : [];
+      if (rawAssetPaths.length > 10 || rawAssetPaths.some((value) => typeof value !== 'string')) {
+        return json({ error: 'Select between 1 and 10 valid generated image paths.' }, 400);
+      }
+      const requestedAssetPaths = [...new Set(rawAssetPaths as string[])];
+      const linkUrl = text(body.link_url, 2048);
       if (!/^[0-9a-f-]{36}$/i.test(projectId) || !accountIds.length || !/^[0-9a-f-]{36}$/i.test(clientRequestId)) return json({ error: 'Choose a saved Studio project and connected accounts. Retry requests need a valid idempotency key.' }, 400);
       if (requestedCampaignId && !/^[0-9a-f-]{36}$/i.test(requestedCampaignId)) return json({ error: 'The selected campaign identifier is invalid.' }, 400);
+      if (linkUrl) {
+        try {
+          const parsed = new URL(linkUrl);
+          if (!['https:', 'http:'].includes(parsed.protocol) || parsed.username || parsed.password) throw new Error();
+        } catch {
+          return json({ error: 'Enter a valid public web URL for the Facebook link post.' }, 400);
+        }
+      }
       if (!Number.isFinite(scheduledAt) || scheduledAt < Date.now() - 60_000 || scheduledAt > Date.now() + 365 * 24 * 60 * 60_000) return json({ error: 'Choose a valid publication time within the next year.' }, 400);
       const { data: project, error: projectError } = await db.from('marketing_studio_projects')
         .select('id,title,project_type,status,config,user_id').eq('id', projectId).eq('status', 'completed').maybeSingle();
@@ -940,26 +1441,43 @@ Deno.serve(async (request) => {
       const config = project.config && typeof project.config === 'object' ? project.config as Record<string, unknown> : {};
       const videoPath = typeof config.videoPath === 'string' ? config.videoPath : '';
       const imagePath = typeof config.generatedImagePath === 'string' ? config.generatedImagePath : '';
-      const mediaType = videoPath ? 'video' : imagePath ? 'image' : 'text';
-      const assetPath = videoPath || imagePath || null;
-      if (assetPath) {
-        if (!isOwnedStudioPath(assetPath, String(project.user_id), String(project.id))) return json({ error: 'The selected media is not a private asset belonging to this Studio project.' }, 403);
-        const { data: asset, error: assetError } = await db.from('marketing_studio_assets')
-          .select('id,asset_kind,storage_path,metadata').eq('project_id', projectId).eq('storage_path', assetPath).maybeSingle();
+      const mediaType = videoPath ? 'video' : requestedAssetPaths.length || imagePath ? 'image' : 'text';
+      const assetPaths = mediaType === 'video'
+        ? [videoPath]
+        : mediaType === 'image'
+          ? requestedAssetPaths.length ? requestedAssetPaths : imagePath ? [imagePath] : []
+          : [];
+      if (mediaType === 'image' && !assetPaths.length) return json({ error: 'Select at least one generated image for this Studio project.' }, 400);
+      if (mediaType === 'video' && requestedAssetPaths.length) return json({ error: 'A video post cannot include image assets.' }, 400);
+      if (assetPaths.some((path) => !isOwnedStudioPath(path, String(project.user_id), String(project.id)))) {
+        return json({ error: 'The selected media is not a private asset belonging to this Studio project.' }, 403);
+      }
+      let verifiedAssets: Array<{
+        asset_kind: string;
+        metadata: Record<string, unknown> | null;
+        storage_path: string;
+      }> = [];
+      if (assetPaths.length) {
+        const { data: assets, error: assetError } = await db.from('marketing_studio_assets')
+          .select('id,asset_kind,storage_path,metadata').eq('project_id', projectId).in('storage_path', assetPaths);
         if (assetError) throw assetError;
-        if (!asset || !['generated_image', 'video'].includes(asset.asset_kind)) return json({ error: 'The project media is not a verified generated Studio asset.' }, 409);
-        if (mediaType === 'video' && asset.metadata?.provider !== 'ffmpeg') return json({ error: 'Only videos rendered by the VindiStream Studio renderer can be published.' }, 409);
-        const maxBytes = mediaType === 'video' ? 100 * 1024 * 1024 : 8 * 1024 * 1024;
-        if (Number(asset.metadata?.size) > maxBytes) return json({ error: `Media exceeds the ${mediaType === 'video' ? '100 MB' : '8 MB'} publishing limit.` }, 413);
-        if (mediaType === 'video' && !assetPath.toLowerCase().endsWith('.mp4')) return json({ error: 'Only MP4 video assets can be queued.' }, 400);
-        if (mediaType === 'image' || mediaType === 'video') {
+        verifiedAssets = assets || [];
+        if (verifiedAssets.length !== assetPaths.length) return json({ error: 'One or more selected assets are not registered to this Studio project.' }, 409);
+        const expectedKind = mediaType === 'video' ? 'video' : 'generated_image';
+        for (const asset of verifiedAssets) {
+          if (asset.asset_kind !== expectedKind) return json({ error: 'The project media is not a verified generated Studio asset.' }, 409);
+          if (mediaType === 'video' && asset.metadata?.provider !== 'ffmpeg') return json({ error: 'Only videos rendered by the VindiStream Studio renderer can be published.' }, 409);
+          const maxBytes = mediaType === 'video' ? 25 * 1024 * 1024 : 8 * 1024 * 1024;
+          if (Number(asset.metadata?.size) > maxBytes) return json({ error: `Media exceeds the ${mediaType === 'video' ? '25 MB' : '8 MB'} publishing limit.` }, 413);
+          if (mediaType === 'video' && !String(asset.storage_path).toLowerCase().endsWith('.mp4')) return json({ error: 'Only MP4 video assets can be queued.' }, 400);
           try {
-            await validateSocialAsset(db, assetPath, mediaType);
+            await validateSocialAsset(db, String(asset.storage_path), mediaType);
           } catch (error) {
             return json({ error: safeError(error) }, 400);
           }
         }
       }
+      const assetPath = assetPaths[0] || null;
       const { data: accounts, error: accountsError } = await db.from('marketing_social_accounts')
         .select('id,platform,status,token_expires_at').in('id', accountIds);
       if (accountsError) throw accountsError;
@@ -974,6 +1492,7 @@ Deno.serve(async (request) => {
         }
       }
       if (accounts.some((account: Record<string, unknown>) => account.platform === 'instagram' && mediaType === 'text')) return json({ error: 'Instagram accounts require a poster or video asset.' }, 400);
+      if (mediaType === 'image' && assetPaths.length > 10) return json({ error: 'Facebook and Instagram multi-image posts support at most 10 images.' }, 400);
       const { data: settings, error: settingsError } = await db.from('ai_agent_settings').select('mode,status,daily_social_post_limit').eq('singleton', true).single();
       if (settingsError) throw settingsError;
       if (settings.status !== 'active' || Deno.env.get('SOCIAL_PUBLISHING_PAUSED') === 'true') return json({ error: 'Social publishing is paused. Resume it before scheduling posts.' }, 423);
@@ -982,8 +1501,12 @@ Deno.serve(async (request) => {
       for (const account of accounts) {
         const caption = text(captions[account.platform]);
         if (!caption) return json({ error: `A ${account.platform} caption is required.` }, 400);
+        if (account.platform === 'facebook' && mediaType !== 'text' && linkUrl && caption.length + linkUrl.length + 2 > 2200) {
+          return json({ error: 'Shorten the Facebook caption or link so the combined media caption is at most 2,200 characters.' }, 400);
+        }
         jobs.push({
           project_id: projectId, account_id: account.id, media_type: mediaType, asset_path: assetPath,
+          asset_paths: assetPaths, link_url: account.platform === 'facebook' ? linkUrl || null : null,
           caption, status: needsApproval ? 'pending' : scheduledAt > Date.now() ? 'scheduled' : 'pending',
           approval_status: needsApproval ? 'pending' : 'not_required',
           scheduled_at: new Date(scheduledAt).toISOString(), created_by: user.id,

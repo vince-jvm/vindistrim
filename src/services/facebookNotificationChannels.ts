@@ -10,12 +10,15 @@ export type FacebookPageCandidate = {
   display_name: string;
   permissions: string[];
   expires_at: string | null;
+  picture_url: string | null;
 };
 
 export type FacebookNotificationChannel = {
   id: string;
   page_id: string;
   page_name: string;
+  page_picture_url: string | null;
+  auto_announce_live: boolean;
   status: 'connected' | 'reconnect_required' | 'disconnected';
   token_expires_at: string | null;
   permissions: string[];
@@ -43,6 +46,8 @@ export const facebookNotificationChannels = {
     call<{ channels: FacebookNotificationChannel[] }>('facebook_channel_list', target),
   disconnect: (channel_id: string) =>
     call<{ disconnected: boolean; page_name: string }>('facebook_channel_disconnect', { channel_id }),
+  setLiveAnnouncement: (channel_id: string, enabled: boolean) =>
+    call<{ channel: FacebookNotificationChannel }>('facebook_channel_set_live_announcements', { channel_id, enabled }),
   publish: (channel_id: string, message: string, idempotency_key: string) =>
     call<{ published: boolean; post_id: string; published_url: string | null }>(
       'facebook_channel_publish',
