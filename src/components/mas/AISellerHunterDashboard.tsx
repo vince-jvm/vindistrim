@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { Bot, BriefcaseBusiness, Filter, Loader2, MessageSquare, Plus, RefreshCw, Search, Sparkles, Target, Users } from 'lucide-react';
+import { Bot, BriefcaseBusiness, Filter, Loader2, Mail, MessageCircle, MessageSquare, Phone, Plus, RefreshCw, Search, Sparkles, Target, Users } from 'lucide-react';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -34,6 +34,29 @@ import {
 const tabs = ['Overview', 'Discover', 'Prospects', 'Field Mode', 'Intelligence', 'Campaigns', 'Messages', 'Follow-ups', 'Team', 'Analytics', 'AI Configuration'];
 const statuses = ['DISCOVERED','QUALIFIED','CONTACT_READY','CONTACTED','INTERESTED','REGISTERED','STORE_ACTIVATED','PRODUCTS_UPLOADED','FIRST_SALE','NOT_INTERESTED','OPTED_OUT'] as const;
 const inputClass = 'w-full rounded-lg border border-white/10 bg-slate-900 px-3 py-2 text-sm text-white placeholder:text-slate-500 focus:border-cyan-400 focus:outline-none';
+const toWhatsAppUrl = (value: string, country: string) => {
+  const raw = value.trim();
+  let number = raw.replace(/\D/g, '');
+  if (raw.startsWith('+')) {
+    number = raw.slice(1).replace(/\D/g, '');
+  } else if (number.startsWith('00')) {
+    number = number.slice(2);
+  } else if (country.toLowerCase() === 'zambia' && number.startsWith('0')) {
+    number = `260${number.slice(1)}`;
+  } else if (country.toLowerCase() !== 'zambia' || !number.startsWith('260')) {
+    return null;
+  }
+  return /^\d{8,15}$/.test(number) ? `https://wa.me/${number}` : null;
+};
+const safeSourceUrl = (value: string | null) => {
+  if (!value) return null;
+  try {
+    const url = new URL(value);
+    return url.protocol === 'https:' ? url.href : null;
+  } catch {
+    return null;
+  }
+};
 
 const AISellerHunterDashboard: React.FC = () => {
   const { user } = useAuth();
@@ -382,15 +405,32 @@ const AISellerHunterDashboard: React.FC = () => {
           )}
           {tab === 'Prospects' ? (
             <div className="overflow-x-auto rounded-xl border border-white/10 bg-slate-900">
-              <table className="w-full text-sm"><thead className="border-b border-white/10 text-left text-slate-400"><tr><th className="p-3">Business</th><th className="p-3">Location</th><th className="p-3">Score</th><th className="p-3">Status</th><th className="p-3">Actions</th></tr></thead><tbody>
+              <table className="w-full text-sm"><thead className="border-b border-white/10 text-left text-slate-400"><tr><th className="p-3">Business</th><th className="p-3">Location</th><th className="p-3">Public contacts / sources</th><th className="p-3">Score</th><th className="p-3">Status</th><th className="p-3">Actions</th></tr></thead><tbody>
                 {filtered.map((prospect) => <tr key={prospect.id} className="border-b border-white/5 text-slate-300 last:border-0">
                   <td className="p-3"><p className="font-medium text-white">{prospect.business_name}</p><p className="text-xs text-slate-500">{prospect.category || 'Uncategorised'}</p></td>
                   <td className="p-3">{prospect.location || 'Not recorded'}</td>
+                  <td className="min-w-60 p-3">
+                    <div className="space-y-1">
+                      {prospect.email && <a className="flex items-center gap-1.5 text-cyan-300 hover:underline" href={`mailto:${encodeURIComponent(prospect.email).replace(/%40/gi, '@')}`}><Mail className="h-3.5 w-3.5" />{prospect.email}</a>}
+                      {prospect.phone && <a className="flex items-center gap-1.5 text-cyan-300 hover:underline" href={`tel:${prospect.phone.replace(/[^\d+]/g, '')}`}><Phone className="h-3.5 w-3.5" />{prospect.phone}</a>}
+                      {prospect.whatsapp && (toWhatsAppUrl(prospect.whatsapp, prospect.country)
+                        ? <a className="flex items-center gap-1.5 text-emerald-300 hover:underline" href={toWhatsAppUrl(prospect.whatsapp, prospect.country)!} target="_blank" rel="noopener noreferrer"><MessageCircle className="h-3.5 w-3.5" />WhatsApp: {prospect.whatsapp}</a>
+                        : <span className="flex items-center gap-1.5 text-slate-300"><MessageCircle className="h-3.5 w-3.5" />WhatsApp: {prospect.whatsapp}</span>)}
+                      {!prospect.email && !prospect.phone && !prospect.whatsapp && <span className="text-xs text-slate-500">No public contact found</span>}
+                    </div>
+                    <div className="mt-1 flex flex-wrap gap-2">
+                      {prospect.prospect_sources?.map((source, index) => {
+                        const url = safeSourceUrl(source.source_url);
+                        return url ? <a key={`${prospect.id}-source-${index}`} className="text-xs text-slate-500 underline hover:text-cyan-300" href={url} target="_blank" rel="noopener noreferrer">{source.source_name || 'Source'}</a> : null;
+                      })}
+                      {safeSourceUrl(prospect.website_url) && <a className="text-xs text-slate-500 underline hover:text-cyan-300" href={safeSourceUrl(prospect.website_url)!} target="_blank" rel="noopener noreferrer">Website</a>}
+                    </div>
+                  </td>
                   <td className="p-3"><span className="font-semibold text-cyan-400">{prospect.opportunity_score}</span></td>
                   <td className="p-3"><Select value={prospect.status} onValueChange={(value) => void changeStatus(prospect, value)}><SelectTrigger className="h-8 w-40 border-white/10 bg-slate-950 text-xs text-white"><SelectValue /></SelectTrigger><SelectContent>{statuses.map((status) => <SelectItem key={status} value={status}>{status}</SelectItem>)}</SelectContent></Select></td>
                   <td className="p-3"><div className="flex gap-2"><Button size="sm" variant="outline" onClick={() => void research(prospect)} disabled={working}>Research</Button><Button size="sm" onClick={() => void message(prospect)} disabled={working}>Message</Button></div></td>
                 </tr>)}
-                {filtered.length === 0 && <tr><td colSpan={5} className="p-8 text-center text-slate-500">No prospects match these filters.</td></tr>}
+                {filtered.length === 0 && <tr><td colSpan={6} className="p-8 text-center text-slate-500">No prospects match these filters.</td></tr>}
               </tbody></table>
             </div>
           ) : tab === 'Field Mode' ? (

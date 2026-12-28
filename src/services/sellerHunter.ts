@@ -27,6 +27,11 @@ export interface SellerProspect {
   assigned_to: string | null;
   next_follow_up_at: string | null;
   created_at: string;
+  prospect_sources?: Array<{
+    source_url: string | null;
+    source_name: string | null;
+    verified: boolean;
+  }>;
 }
 
 export interface SellerOutreachMessage {
@@ -43,7 +48,7 @@ export interface SellerOutreachMessage {
 export const getSellerProspects = async () => {
   const { data, error } = await supabase
     .from('seller_prospects')
-    .select('*')
+    .select('*, prospect_sources(source_url,source_name,verified)')
     .order('created_at', { ascending: false })
     .limit(500);
   if (error) throw error;
