@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import { useAuth } from '@/contexts/AuthContext';
+import { useAppContext } from '@/contexts/AppContext';
 import { supabase } from '@/lib/supabase';
 import { CURRENCIES } from '@/lib/currency';
 import { MARKETING_STUDIO_PLANS } from '@/lib/marketingStudioPlans';
@@ -39,7 +40,7 @@ import {
   ShoppingBag, Crown, Lock, AlertTriangle, Download,
   Plus, ChevronRight, Calendar, User, Mail, Phone, TrendingUp, BarChart3,
   Cpu, HardDrive, Database, Globe, Activity, LogOut, CheckCircle, FileText,
-  AlertCircle, Upload, Video
+  AlertCircle, Upload, Video, Bot
 } from 'lucide-react';
 import { toast } from '@/components/ui/use-toast';
 import { DEFAULT_BRANDING, fetchBrandingSettings, updateBrandingSettings, uploadBrandingLogo, type BrandingSettings } from '@/lib/branding';
@@ -691,6 +692,7 @@ interface AdminPanelEnhancedProps {
 
 const AdminPanelEnhanced: React.FC<AdminPanelEnhancedProps> = ({ initialTab = 'dashboard' }) => {
   const { user, profile } = useAuth();
+  const { setCurrentView } = useAppContext();
   const [isAdmin, setIsAdmin] = useState(false);
   const isSuperAdmin = profile?.role === 'super_admin' || profile?.role === 'super';
   const [activeTab, setActiveTab] = useState<AdminPanelTab>(initialTab);
@@ -1083,6 +1085,22 @@ const AdminPanelEnhanced: React.FC<AdminPanelEnhancedProps> = ({ initialTab = 'd
               <h2 className="text-lg font-semibold text-white">Platform overview</h2>
               <p className="mt-1 text-sm text-gray-400">Key account and subscription metrics at a glance.</p>
             </div>
+            <button
+              type="button"
+              onClick={() => setCurrentView('ai-seller-hunter')}
+              className="mb-6 flex w-full items-center justify-between gap-4 rounded-xl border border-cyan-500/30 bg-gradient-to-r from-cyan-950/70 to-blue-950/50 p-5 text-left transition hover:border-cyan-400/60 hover:from-cyan-900/70 hover:to-blue-900/50"
+            >
+              <span className="flex items-center gap-4">
+                <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-cyan-500/15 text-cyan-300">
+                  <Bot className="h-6 w-6" />
+                </span>
+                <span>
+                  <span className="block font-semibold text-white">AI Seller Hunter</span>
+                  <span className="mt-1 block text-sm text-gray-400">Discover and manage prospective VindiStream sellers</span>
+                </span>
+              </span>
+              <ChevronRight className="h-5 w-5 shrink-0 text-cyan-300" />
+            </button>
             <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-4 mb-6">
               {[
                 { label: 'Total Users', value: users.length, icon: <Users className="w-5 h-5" /> },
