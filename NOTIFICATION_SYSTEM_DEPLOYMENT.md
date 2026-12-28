@@ -43,6 +43,8 @@ Set only the provider secrets you intend to use:
 
 WhatsApp delivery requires an approved template and a verified, category-specific user consent. The current UI records consent as pending; a trusted verification/opt-out webhook is not included yet, so WhatsApp items are skipped until that verification flow is deployed. Messenger delivery is not implemented. Facebook Page updates are published manually through Account Settings, not delivered by this notification queue.
 
+Seller Hunter WhatsApp outreach uses the same `WHATSAPP_ACCESS_TOKEN`, `WHATSAPP_PHONE_NUMBER_ID`, `WHATSAPP_GRAPH_API_VERSION`, and `WHATSAPP_TEMPLATE_LANGUAGE` secrets. Set `WHATSAPP_OUTREACH_TEMPLATE_NAME` to a Meta-approved marketing template with one body text parameter; `WHATSAPP_OUTREACH_TEMPLATE_LANGUAGE` can override the shared language. Do not reuse the notification template for marketing outreach. An explicitly configured `WHATSAPP_PROVIDER_API_URL` and `WHATSAPP_PROVIDER_API_KEY` remain supported as an alternative provider. Outreach still requires an approved message and recorded, unexpired consent for that prospect and channel. Use international phone numbers (`+countrycode`); Zambian local numbers are normalized automatically.
+
 Email is not currently a queue channel; the checkout email function is still a scaffold and must be replaced with a configured mail provider before treating email as delivered.
 
 ## Verification

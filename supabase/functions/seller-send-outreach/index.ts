@@ -8,6 +8,21 @@ const corsHeaders = {
 const json = (body: Record<string, unknown>, status = 200) =>
   new Response(JSON.stringify(body), { status, headers: { ...corsHeaders, "Content-Type": "application/json" } });
 
+const normalizeWhatsAppRecipient = (value: string, country: string) => {
+  const raw = value.trim();
+  let number = raw.replace(/\D/g, "");
+  if (raw.startsWith("00")) {
+    number = number.slice(2);
+  } else if (!raw.startsWith("+") && country.toLowerCase() === "zambia") {
+    if (number.startsWith("0") && number.length === 10) number = `260${number.slice(1)}`;
+    else if (!number.startsWith("260") && number.length === 9) number = `260${number}`;
+    else if (!number.startsWith("260") && number.length <= 10) return null;
+  } else if (!raw.startsWith("+") && number.length <= 10) {
+    return null;
+  }
+  return /^[1-9]\d{7,14}$/.test(number) ? number : null;
+};
+
 Deno.serve(async (request) => {
   if (request.method === "OPTIONS") return new Response("ok", { headers: corsHeaders });
   if (request.method !== "POST") return json({ error: "Method not allowed" }, 405);
@@ -51,6 +66,7 @@ Deno.serve(async (request) => {
     if (!recipient) return json({ error: `No public ${message.channel} recipient is available` }, 409);
 
     let providerMessageId: string | null = null;
+    let providerName = message.channel;
     const channel = message.channel;
     if (channel === "email") {
       const endpoint = Deno.env.get("EMAIL_PROVIDER_API_URL");
@@ -64,9 +80,73 @@ Deno.serve(async (request) => {
       if (!providerResponse.ok) throw new Error(`Email provider returned HTTP ${providerResponse.status}`);
       const providerPayload = await providerResponse.json().catch(() => ({}));
       providerMessageId = String(providerPayload.id || providerPayload.message_id || "");
-    } else if (channel === "whatsapp" || channel === "sms") {
-      const endpoint = Deno.env.get(channel === "whatsapp" ? "WHATSAPP_PROVIDER_API_URL" : "SMS_PROVIDER_API_URL");
-      const token = Deno.env.get(channel === "whatsapp" ? "WHATSAPP_PROVIDER_API_KEY" : "SMS_PROVIDER_API_KEY");
+    } else if (channel === "whatsapp") {
+      const token = Deno.env.get("WHATSAPP_ACCESS_TOKEN");
+      const phoneNumberId = Deno.env.get("WHATSAPP_PHONE_NUMBER_ID");
+      const templateName = Deno.env.get("WHATSAPP_OUTREACH_TEMPLATE_NAME");
+      const graphVersion = Deno.env.get("WHATSAPP_GRAPH_API_VERSION") || "v21.0";
+      const language = Deno.env.get("WHATSAPP_OUTREACH_TEMPLATE_LANGUAGE")
+        || Deno.env.get("WHATSAPP_TEMPLATE_LANGUAGE")
+        || "en";
+      const endpoint = Deno.env.get("WHATSAPP_PROVIDER_API_URL");
+      const apiKey = Deno.env.get("WHATSAPP_PROVIDER_API_KEY");
+      const configuredForMeta = Boolean(token && phoneNumberId && templateName);
+      if (!configuredForMeta && (!endpoint || !apiKey)) {
+        return json({
+          error: "WhatsApp delivery is not configured. Set WHATSAPP_ACCESS_TOKEN, WHATSAPP_PHONE_NUMBER_ID, and an approved WHATSAPP_OUTREACH_TEMPLATE_NAME, or configure WHATSAPP_PROVIDER_API_URL and WHATSAPP_PROVIDER_API_KEY.",
+        }, 503);
+      }
+
+      const to = normalizeWhatsAppRecipient(String(recipient), String(prospect.country || ""));
+      if (!to) return json({ error: "WhatsApp recipient must be a valid international number; use +countrycode format (Zambian local numbers are also supported)." }, 409);
+      if (!String(message.body || "").trim()) return json({ error: "The approved WhatsApp message is empty." }, 409);
+
+      if (configuredForMeta) {
+        const providerResponse = await fetch(
+          `https://graph.facebook.com/${encodeURIComponent(graphVersion)}/${encodeURIComponent(phoneNumberId)}/messages`,
+          {
+            method: "POST",
+            headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
+            body: JSON.stringify({
+              messaging_product: "whatsapp",
+              recipient_type: "individual",
+              to,
+              type: "template",
+              template: {
+                name: templateName,
+                language: { code: language },
+                components: [{
+                  type: "body",
+                  parameters: [{ type: "text", text: String(message.body).trim().slice(0, 1024) }],
+                }],
+              },
+            }),
+          },
+        );
+        const providerPayload = await providerResponse.json().catch(() => ({}));
+        if (!providerResponse.ok) {
+          const providerError = providerPayload?.error?.message;
+          throw new Error(`Meta WhatsApp returned HTTP ${providerResponse.status}${providerError ? `: ${providerError}` : ""}`);
+        }
+        providerMessageId = String(providerPayload.messages?.[0]?.id || "");
+        providerName = "meta_whatsapp";
+      } else {
+        if (!endpoint || !apiKey) {
+          return json({ error: "WhatsApp provider is not configured" }, 503);
+        }
+        const providerResponse = await fetch(endpoint, {
+          method: "POST",
+          headers: { Authorization: `Bearer ${apiKey}`, "Content-Type": "application/json" },
+          body: JSON.stringify({ to, message: message.body }),
+        });
+        if (!providerResponse.ok) throw new Error(`WhatsApp provider returned HTTP ${providerResponse.status}`);
+        const providerPayload = await providerResponse.json().catch(() => ({}));
+        providerMessageId = String(providerPayload.id || providerPayload.message_id || "");
+        providerName = "whatsapp_api";
+      }
+    } else if (channel === "sms") {
+      const endpoint = Deno.env.get("SMS_PROVIDER_API_URL");
+      const token = Deno.env.get("SMS_PROVIDER_API_KEY");
       if (!endpoint || !token) return json({ error: `${channel} provider is not configured` }, 503);
       const providerResponse = await fetch(endpoint, {
         method: "POST",
@@ -82,7 +162,7 @@ Deno.serve(async (request) => {
 
     await db.from("outreach_messages").update({
       status: "sent",
-      provider: channel,
+      provider: providerName,
       provider_message_id: providerMessageId || null,
       updated_at: new Date().toISOString(),
     }).eq("id", messageId);
@@ -94,7 +174,7 @@ Deno.serve(async (request) => {
       prospect_id: prospect.id,
       message_id: messageId,
       event_type: "sent",
-      provider: channel,
+      provider: providerName,
       provider_event_id: providerMessageId || null,
       payload: { recipient_masked: recipient.replace(/(.{2}).*(.{2})/, "$1***$2") },
     });
