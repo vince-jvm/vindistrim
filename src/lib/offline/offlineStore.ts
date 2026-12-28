@@ -4,6 +4,7 @@ export type OfflineActionType =
   | 'product-draft'
   | 'assignment-draft'
   | 'announcement-draft'
+  | 'seller-prospect-draft'
   | 'user-preferences';
 
 export interface OfflineAction<T = unknown> {
@@ -63,6 +64,7 @@ const ALLOWED_ACTION_TYPES: OfflineActionType[] = [
   'product-draft',
   'assignment-draft',
   'announcement-draft',
+  'seller-prospect-draft',
   'user-preferences',
 ];
 let databasePromise: Promise<OfflineDatabase> | null = null;

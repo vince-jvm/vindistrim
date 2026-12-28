@@ -1,5 +1,5 @@
 import React, { createContext, useContext, useState, useEffect, useCallback, useRef } from 'react';
-import { supabase, ensureFreshSession } from '@/lib/supabase';
+import { supabase, ensureFreshSession, invokeSupabaseFunction } from '@/lib/supabase';
 import { trackSiteEvent } from '@/lib/site-visitor-tracking';
 import type { User, Session } from '@supabase/supabase-js';
 
@@ -114,6 +114,13 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     if (user) {
       const p = await fetchProfile(user.id);
       if (p) setProfile(p);
+
+      const referralToken = localStorage.getItem('vindistream_seller_referral');
+      if (referralToken && data.session?.access_token) {
+        await invokeSupabaseFunction('seller-conversion-sync', { referral_token: referralToken }, data.session.access_token)
+          .then(() => localStorage.removeItem('vindistream_seller_referral'))
+          .catch((conversionError) => console.warn('Seller referral conversion sync failed:', conversionError));
+      }
     }
   }, [user, fetchProfile]);
 
@@ -264,6 +271,13 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         if (profile) setProfile(profile);
         void trackSiteEvent('conversion', 'registration', { conversion_type: 'registration' }, data.user.id)
           .catch((trackingError) => console.warn('Registration conversion tracking failed:', trackingError));
+
+        const referralToken = localStorage.getItem('vindistream_seller_referral');
+        if (referralToken && data.session?.access_token) {
+          await invokeSupabaseFunction('seller-conversion-sync', { referral_token: referralToken }, data.session.access_token)
+            .then(() => localStorage.removeItem('vindistream_seller_referral'))
+            .catch((conversionError) => console.warn('Seller referral conversion sync failed:', conversionError));
+        }
       }
 
       // If Supabase requires email confirmation there will be no session yet —

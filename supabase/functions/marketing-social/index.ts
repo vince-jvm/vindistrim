@@ -180,11 +180,38 @@ const hasPageTask = (tasks: unknown, task: string) =>
   Array.isArray(tasks) && (tasks.includes(task) || tasks.includes(`PROFILE_PLUS_${task}`) || tasks.includes('PROFILE_PLUS_FULL_CONTROL'));
 
 const base64ToBytes = (value: string) => Uint8Array.from(atob(value), (character) => character.charCodeAt(0));
+const encryptionKeyBytes = (configuredKey: string) => {
+  const secret = configuredKey.replace(/\s+/g, '');
+  if (!secret) throw new Error('SOCIAL_TOKEN_ENCRYPTION_KEY is missing. Configure a random 32-byte key as Base64, Base64URL, or 64-character hex.');
+
+  let bytes: Uint8Array;
+  if (/^[0-9a-f]{64}$/i.test(secret)) {
+    bytes = Uint8Array.from(secret.match(/.{2}/g) || [], (pair) => Number.parseInt(pair, 16));
+  } else {
+    const base64 = secret.replace(/-/g, '+').replace(/_/g, '/');
+    const unpadded = base64.replace(/=+$/, '');
+    const suppliedPadding = base64.length - unpadded.length;
+    if (!/^[A-Za-z0-9+/]*$/.test(unpadded)
+      || unpadded.length % 4 === 1
+      || suppliedPadding > 2
+      || (suppliedPadding > 0 && base64.length % 4 !== 0)) {
+      throw new Error('SOCIAL_TOKEN_ENCRYPTION_KEY must be valid Base64, Base64URL, or 64-character hex.');
+    }
+    try {
+      const padded = unpadded + '='.repeat((4 - unpadded.length % 4) % 4);
+      bytes = base64ToBytes(padded);
+    } catch {
+      throw new Error('SOCIAL_TOKEN_ENCRYPTION_KEY must be valid Base64, Base64URL, or 64-character hex.');
+    }
+  }
+  if (bytes.byteLength !== 32) {
+    throw new Error(`SOCIAL_TOKEN_ENCRYPTION_KEY decodes to ${bytes.byteLength} bytes; exactly 32 bytes are required. No key material was logged.`);
+  }
+  return bytes;
+};
 const bytesToBase64 = (value: Uint8Array) => btoa(String.fromCharCode(...value));
 const key = async () => {
-  const secret = Deno.env.get('SOCIAL_TOKEN_ENCRYPTION_KEY') || '';
-  const bytes = base64ToBytes(secret);
-  if (bytes.byteLength !== 32) throw new Error('SOCIAL_TOKEN_ENCRYPTION_KEY must be a base64-encoded 32-byte key.');
+  const bytes = encryptionKeyBytes(Deno.env.get('SOCIAL_TOKEN_ENCRYPTION_KEY') || '');
   return crypto.subtle.importKey('raw', bytes, 'AES-GCM', false, ['encrypt', 'decrypt']);
 };
 const encrypt = async (value: unknown, context: string) => {

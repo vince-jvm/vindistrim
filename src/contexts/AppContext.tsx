@@ -39,6 +39,7 @@ export type ViewType =
   | 'music-maker'
   | 'ai-marketing'
   | 'ai-marketing-agent'
+  | 'ai-seller-hunter'
   | 'previous-streams'
   | 'channel-viewer'
   | 'interactive-service'
@@ -436,7 +437,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         'interactive-service', 'tithes', 'prayer-requests', 'sermon-notes', 'members', 'do-list', 'vision-board',
         'ad-manager', 'estore', 'give-online', 'checkout', 'store-admin', 'my-orders', 'stream-analytics',
         'notifications', 'subscription', 'my-channels', 'ad-analytics', 'account-settings', 'store-office',
-        'ai-marketing', 'ai-marketing-agent', 'admin-dashboard', 'admin-education', 'admin-ad-usage', 'admin-users', 'admin-donations', 'music-maker',
+        'ai-marketing', 'ai-marketing-agent', 'ai-seller-hunter', 'admin-dashboard', 'admin-education', 'admin-ad-usage', 'admin-users', 'admin-donations', 'music-maker',
         'education-student', 'education-teacher', 'teacher-admin', 'school-management', 'admin-usage', 'vindi-edu',
       ];
       if (validViews.includes(viewParam as ViewType)) {

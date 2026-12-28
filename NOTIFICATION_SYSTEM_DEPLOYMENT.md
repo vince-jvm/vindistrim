@@ -61,7 +61,7 @@ Apply `20261209090000_facebook_notification_channels.sql` and `20261211090000_co
 - `META_OAUTH_REDIRECT_URI` (the exact public URL of `/meta-oauth-callback.html`, also registered in the Meta app)
 - `META_FACEBOOK_PAGE_CONFIG_ID`
 - `META_MARKETING_SOCIAL_CONFIG_ID`
-- `SOCIAL_TOKEN_ENCRYPTION_KEY` (base64-encoded 32-byte key; keep it only in Supabase secrets)
+- `SOCIAL_TOKEN_ENCRYPTION_KEY` (random 32-byte key encoded as Base64, Base64URL, or 64-character hex; keep it only in Supabase secrets and retain the same key across deployments)
 
 In Meta, use Facebook Login for Business with two **User access token** configurations: the Page connection configuration includes `pages_show_list`, `pages_read_engagement`, and `pages_manage_posts`; Marketing Studio adds `read_insights`, `instagram_basic`, `instagram_content_publish`, and `instagram_manage_insights` for its enabled features. Configure permissions inside Business Login; the application sends a `config_id` and does not send OAuth `scope`. The configured redirect is `https://www.vindistream.com/meta-oauth-callback.html`; it must match the Meta Valid OAuth Redirect URI and the Edge Function secret exactly. Do not substitute Supabase Auth’s callback. Meta may require App Review, Advanced Access, and Business Verification before users outside the app’s test roles can connect or publish; confirm current approval in Meta’s dashboard.
 

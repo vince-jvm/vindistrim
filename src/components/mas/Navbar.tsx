@@ -13,7 +13,7 @@ import {
   User, Settings, Crown, CalendarDays, Sparkles, Monitor, Film,
   Heart, Video, CheckCircle2, Lightbulb, Megaphone, ShoppingBag, Gift,
   Package, ClipboardList, ChevronRight, Home, Loader2, Check, Lock, BookOpen, Building2,
-  CreditCard, DollarSign, FileText, ShieldCheck, Bot, Music2, Activity
+  CreditCard, DollarSign, FileText, ShieldCheck, Bot, Music2, Activity, Target
 } from 'lucide-react';
 import { toast } from '@/components/ui/use-toast';
 import {
@@ -104,6 +104,7 @@ const sidebarGroups: { title: string; items: { label: string; view: ViewType; ic
       { label: 'Stream Analytics', view: 'stream-analytics', icon: <BarChart3 className="w-4 h-4" />, protected: true, requiredRole: 'admin' },
       { label: 'Ad Analytics', view: 'ad-analytics', icon: <BarChart3 className="w-4 h-4" />, protected: true, requiredRole: 'admin' },
       { label: 'Marketing Agent', view: 'ai-marketing-agent', icon: <Bot className="w-4 h-4" />, protected: true, requiredRole: 'admin' },
+      { label: 'AI Seller Hunter', view: 'ai-seller-hunter', icon: <Target className="w-4 h-4" />, protected: true, requiredRole: 'admin' },
     ],
   },
 ];

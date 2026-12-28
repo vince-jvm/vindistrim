@@ -54,7 +54,7 @@ The existing `ai-marketing-agent` social action remains a separate legacy adapte
 4. Set these Supabase Edge Function secrets:
    - `META_APP_ID`, `META_APP_SECRET`, `META_GRAPH_API_VERSION` (a supported version such as `vXX.0`), and `META_OAUTH_REDIRECT_URI`.
    - `META_FACEBOOK_PAGE_CONFIG_ID` and `META_MARKETING_SOCIAL_CONFIG_ID` from the two User access token Business Login configurations. Do not use sample IDs or include credentials in frontend environment variables.
-   - `SOCIAL_TOKEN_ENCRYPTION_KEY`: generate a base64-encoded 32-byte key (for example `openssl rand -base64 32`). Keep a protected backup; rotating it requires a planned migration/re-encryption of stored account tokens.
+   - `SOCIAL_TOKEN_ENCRYPTION_KEY`: configure a random 32-byte key encoded as Base64, Base64URL, or 64-character hex (for example `openssl rand -base64 32`, or `node -e "console.log(require('crypto').randomBytes(32).toString('base64'))"`). The function accepts a trailing newline from command output, but do not include surrounding quotes. Keep a protected backup and retain the same key across deployments; changing it makes existing encrypted social tokens unreadable unless they are migrated/re-encrypted first.
    - `AI_MARKETING_CRON_SECRET`: a long random secret, also used by the existing scheduled marketing function.
    - Optional emergency stop: `SOCIAL_PUBLISHING_PAUSED=true`. Also pause the AI Marketing Agent from the dashboard to stop queue claims immediately.
 3. Set up the server-side scheduler with the `pg_cron`, `pg_net`, and Vault extensions. Store `SUPABASE_URL` and `AI_MARKETING_CRON_SECRET` in Vault (never in SQL source control). A project-specific schedule can call the function every minute:

@@ -150,6 +150,7 @@ const App = () => {
               <Routes>
                 <Route path="/" element={<Index />} />
                 <Route path="/register" element={<Index />} />
+                <Route path="/join" element={<Index />} />
                 <Route path="/chat-room" element={<Index />} />
                 <Route path="/privacy-policy" element={<PrivacyPolicy />} />
                 {/* Handle /join/:roomCode deep links for Interactive Service */}

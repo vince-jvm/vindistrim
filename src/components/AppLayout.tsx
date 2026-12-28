@@ -53,6 +53,7 @@ import HomeAdPopup from '@/components/mas/HomeAdPopup';
 import AIMarketingDashboard from '@/components/mas/AIMarketingDashboard';
 import MarketingStudio from '@/components/mas/MarketingStudio';
 import MusicMaker from '@/components/mas/MusicMaker';
+import AISellerHunterDashboard from '@/components/mas/AISellerHunterDashboard';
 import VindiEducationWrapper from '@/components/VindiEducationWrapper';
 import { initVisitorSessionTracking, setupAutoActionTracking, trackPageView } from '@/lib/site-visitor-tracking';
 import { useBrandingSettings } from '@/lib/branding';
@@ -264,6 +265,8 @@ const AppLayout: React.FC = () => {
         return (<ProtectedRoute requiredRole="admin"><AIMarketingDashboard /></ProtectedRoute>);
       case 'music-maker':
         return (<ProtectedRoute requiredRole="admin"><MusicMaker /></ProtectedRoute>);
+      case 'ai-seller-hunter':
+        return (<ProtectedRoute requiredRole="admin"><AISellerHunterDashboard /></ProtectedRoute>);
       
       // VindiProperty Routes
       case 'vindi-property':
