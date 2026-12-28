@@ -100,7 +100,10 @@ const AISellerHunterDashboard: React.FC = () => {
     setWorking(true);
     try {
       const result: any = await discoverSellerBusinesses(discover);
-      toast({ title: 'Discovery completed', description: `${result.saved_count ?? 0} prospects saved; ${result.duplicate_count ?? 0} duplicates skipped.` });
+      toast({
+        title: 'Discovery completed',
+        description: `${result.candidate_count ?? 0} businesses found; ${result.saved_count ?? 0} saved; ${result.duplicate_count ?? 0} duplicates skipped.`,
+      });
       await load();
     } catch (error) {
       toast({ title: 'Discovery failed', description: error instanceof Error ? error.message : 'Unknown error', variant: 'destructive' });
