@@ -29,6 +29,17 @@ export interface SellerProspect {
   created_at: string;
 }
 
+export interface SellerOutreachMessage {
+  id: string;
+  prospect_id: string;
+  campaign_id: string | null;
+  channel: string;
+  subject: string | null;
+  body: string;
+  status: string;
+  created_at: string;
+}
+
 export const getSellerProspects = async () => {
   const { data, error } = await supabase
     .from('seller_prospects')
@@ -89,7 +100,11 @@ export const researchSellerProspect = async (prospectId: string) => {
 export const generateSellerMessage = async (prospectId: string, channel = 'whatsapp') => {
   const { data: { session } } = await supabase.auth.getSession();
   if (!session) throw new Error('Sign in is required');
-  return invokeSupabaseFunction('seller-research', { action: 'generate_message', prospect_id: prospectId, channel }, session.access_token);
+  return invokeSupabaseFunction<{ success: boolean; message: SellerOutreachMessage }>(
+    'seller-research',
+    { action: 'generate_message', prospect_id: prospectId, channel },
+    session.access_token,
+  );
 };
 
 export const getDiscoveryJobs = async () => {

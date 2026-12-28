@@ -277,7 +277,15 @@ const AISellerHunterDashboard: React.FC = () => {
   const message = async (prospect: SellerProspect) => {
     setWorking(true);
     try {
-      await generateSellerMessage(prospect.id, 'whatsapp');
+      const result = await generateSellerMessage(prospect.id, 'whatsapp');
+      if (!result?.message?.id) throw new Error('The message was generated but the response did not include its saved record.');
+      setMessages((current) => [
+        {
+          ...result.message,
+          seller_prospects: { business_name: prospect.business_name, location: prospect.location },
+        },
+        ...current.filter((item) => item.id !== result.message.id),
+      ]);
       setTab('Messages');
       toast({ title: 'WhatsApp draft created', description: 'Review and approve it in Messages.' });
     } catch (error) {

@@ -236,7 +236,7 @@ SET search_path = public
 AS $$
 BEGIN
   IF NEW.referral_token IS NULL OR length(NEW.referral_token) < 24 THEN
-    NEW.referral_token := replace(replace(replace(encode(gen_random_bytes(18), 'base64'), '+', ''), '/', ''), '=', '');
+    NEW.referral_token := replace(gen_random_uuid()::text, '-', '');
   END IF;
   NEW.duplicate_key := lower(regexp_replace(
     coalesce(NEW.business_name, '') || '|' || coalesce(NEW.location, '') || '|' || coalesce(NEW.phone, ''),
