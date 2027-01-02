@@ -135,6 +135,23 @@ Deno.serve(async (request) => {
     if (findings.length === 0) {
       throw new Error(`Web search returned no named businesses for ${category || "product-selling businesses"} in ${location}, ${country}. Try a narrower category or different location.`);
     }
+    const businesses = findings.slice(0, limit)
+      .filter((finding: any) => String(finding.business_name || "").trim())
+      .map((finding: any) => ({
+        business_name: String(finding.business_name).trim(),
+        category: String(finding.category || category).trim() || null,
+        location: String(finding.location || location).trim() || null,
+        website_url: String(finding.website_url || "").trim() || null,
+        social_urls: Array.isArray(finding.social_urls)
+          ? finding.social_urls.filter((url: unknown) => typeof url === "string")
+          : [],
+        email: String(finding.email || "").trim() || null,
+        phone: String(finding.phone || "").trim() || null,
+        whatsapp: String(finding.whatsapp || "").trim() || null,
+        evidence_urls: Array.isArray(finding.evidence_urls)
+          ? finding.evidence_urls.filter((url: unknown) => typeof url === "string" && sourceUrls.includes(url))
+          : [],
+      }));
     let savedCount = 0;
     let duplicateCount = 0;
     let skippedInvalidCount = 0;
@@ -210,6 +227,7 @@ Deno.serve(async (request) => {
       saved_count: savedCount,
       duplicate_count: duplicateCount,
       skipped_invalid_count: skippedInvalidCount,
+      businesses,
     });
   } catch (error) {
     const message = error instanceof Error ? error.message : "Discovery failed";

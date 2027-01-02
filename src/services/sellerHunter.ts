@@ -34,6 +34,26 @@ export interface SellerProspect {
   }>;
 }
 
+export interface SellerDiscoveryBusiness {
+  business_name: string;
+  category: string | null;
+  location: string | null;
+  website_url: string | null;
+  social_urls: string[];
+  email: string | null;
+  phone: string | null;
+  whatsapp: string | null;
+  evidence_urls: string[];
+}
+
+export interface SellerDiscoveryResult {
+  success: boolean;
+  candidate_count?: number;
+  saved_count?: number;
+  duplicate_count?: number;
+  businesses?: SellerDiscoveryBusiness[];
+}
+
 export interface SellerOutreachMessage {
   id: string;
   prospect_id: string;
@@ -90,7 +110,7 @@ export const updateSellerProspect = async (id: string, patch: Partial<SellerPros
 export const discoverSellerBusinesses = async (payload: Record<string, unknown>) => {
   const { data: { session } } = await supabase.auth.getSession();
   if (!session) throw new Error('Sign in is required');
-  return invokeSupabaseFunction('seller-discover', {
+  return invokeSupabaseFunction<SellerDiscoveryResult>('seller-discover', {
     ...payload,
     idempotency_key: crypto.randomUUID(),
   }, session.access_token);

@@ -28,6 +28,7 @@ import {
   sendOutreachMessage,
   updateSellerProspect,
   type SellerCampaign,
+  type SellerDiscoveryBusiness,
   type SellerProspect,
 } from '@/services/sellerHunter';
 
@@ -69,6 +70,7 @@ const AISellerHunterDashboard: React.FC = () => {
   const [messages, setMessages] = useState<any[]>([]);
   const [tasks, setTasks] = useState<any[]>([]);
   const [campaignReports, setCampaignReports] = useState<any[]>([]);
+  const [discoveryResults, setDiscoveryResults] = useState<SellerDiscoveryBusiness[] | null>(null);
   const [overview, setOverview] = useState<Record<string, number>>({});
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState('ALL');
@@ -121,8 +123,10 @@ const AISellerHunterDashboard: React.FC = () => {
 
   const runDiscovery = async () => {
     setWorking(true);
+    setDiscoveryResults(null);
     try {
-      const result: any = await discoverSellerBusinesses(discover);
+      const result = await discoverSellerBusinesses(discover);
+      setDiscoveryResults(result.businesses ?? []);
       toast({
         title: 'Discovery completed',
         description: `${result.candidate_count ?? 0} businesses found; ${result.saved_count ?? 0} saved; ${result.duplicate_count ?? 0} duplicates skipped.`,
@@ -378,13 +382,43 @@ const AISellerHunterDashboard: React.FC = () => {
       )}
 
       {tab === 'Discover' && (
-        <Card className="border-white/10 bg-slate-900"><CardHeader><CardTitle className="text-white">Discover Zambian businesses</CardTitle></CardHeader><CardContent className="grid gap-4 md:grid-cols-2">
-          <div><label className="mb-1 block text-xs text-slate-400">Business category</label><Input value={discover.category} onChange={(event) => setDiscover({ ...discover, category: event.target.value })} className={inputClass} /></div>
-          <div><label className="mb-1 block text-xs text-slate-400">Location</label><Input value={discover.location} onChange={(event) => setDiscover({ ...discover, location: event.target.value })} className={inputClass} /></div>
-          <div className="md:col-span-2"><label className="mb-1 block text-xs text-slate-400">Keywords</label><Textarea value={discover.keywords} onChange={(event) => setDiscover({ ...discover, keywords: event.target.value })} placeholder="Sell products but do not have an online store" className={inputClass} /></div>
-          <div><label className="mb-1 block text-xs text-slate-400">Number of prospects</label><Input type="number" min={1} max={250} value={discover.limit} onChange={(event) => setDiscover({ ...discover, limit: Number(event.target.value) || 1 })} className={inputClass} /></div>
-          <div className="flex items-end"><Button type="button" onClick={() => void runDiscovery()} disabled={working} className="w-full bg-cyan-500 text-slate-950 hover:bg-cyan-400">{working ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Search className="mr-2 h-4 w-4" />}Discover businesses</Button></div>
-        </CardContent></Card>
+        <div className="space-y-4">
+          <Card className="border-white/10 bg-slate-900"><CardHeader><CardTitle className="text-white">Discover Zambian businesses</CardTitle></CardHeader><CardContent className="grid gap-4 md:grid-cols-2">
+            <div><label className="mb-1 block text-xs text-slate-400">Business category</label><Input value={discover.category} onChange={(event) => setDiscover({ ...discover, category: event.target.value })} className={inputClass} /></div>
+            <div><label className="mb-1 block text-xs text-slate-400">Location</label><Input value={discover.location} onChange={(event) => setDiscover({ ...discover, location: event.target.value })} className={inputClass} /></div>
+            <div className="md:col-span-2"><label className="mb-1 block text-xs text-slate-400">Keywords</label><Textarea value={discover.keywords} onChange={(event) => setDiscover({ ...discover, keywords: event.target.value })} placeholder="Sell products but do not have an online store" className={inputClass} /></div>
+            <div><label className="mb-1 block text-xs text-slate-400">Number of prospects</label><Input type="number" min={1} max={250} value={discover.limit} onChange={(event) => setDiscover({ ...discover, limit: Number(event.target.value) || 1 })} className={inputClass} /></div>
+            <div className="flex items-end"><Button type="button" onClick={() => void runDiscovery()} disabled={working} className="w-full bg-cyan-500 text-slate-950 hover:bg-cyan-400">{working ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Search className="mr-2 h-4 w-4" />}Discover businesses</Button></div>
+          </CardContent></Card>
+          {discoveryResults && (
+            <Card className="border-white/10 bg-slate-900">
+              <CardHeader><CardTitle className="text-white">Search results ({discoveryResults.length})</CardTitle></CardHeader>
+              <CardContent className="space-y-3">
+                {discoveryResults.map((business, index) => (
+                  <div key={`${business.business_name}-${index}`} className="rounded-lg border border-white/10 p-3">
+                    <p className="font-medium text-white">{business.business_name}</p>
+                    <p className="mb-2 text-xs text-slate-400">{[business.category, business.location].filter(Boolean).join(' · ') || 'Business details not recorded'}</p>
+                    <div className="space-y-1 text-sm">
+                      {business.email && <a className="flex items-center gap-1.5 text-cyan-300 hover:underline" href={`mailto:${encodeURIComponent(business.email).replace(/%40/gi, '@')}`}><Mail className="h-3.5 w-3.5" />Email: {business.email}</a>}
+                      {business.phone && <a className="flex items-center gap-1.5 text-cyan-300 hover:underline" href={`tel:${business.phone.replace(/[^\d+]/g, '')}`}><Phone className="h-3.5 w-3.5" />Phone: {business.phone}</a>}
+                      {business.whatsapp && (toWhatsAppUrl(business.whatsapp, 'Zambia')
+                        ? <a className="flex items-center gap-1.5 text-emerald-300 hover:underline" href={toWhatsAppUrl(business.whatsapp, 'Zambia')!} target="_blank" rel="noopener noreferrer"><MessageCircle className="h-3.5 w-3.5" />WhatsApp: {business.whatsapp}</a>
+                        : <span className="flex items-center gap-1.5 text-slate-300"><MessageCircle className="h-3.5 w-3.5" />WhatsApp: {business.whatsapp}</span>)}
+                      {!business.email && !business.phone && !business.whatsapp && <span className="text-xs text-slate-500">No public contact details found</span>}
+                    </div>
+                    <div className="mt-2 flex flex-wrap gap-2">
+                      {[business.website_url, ...business.social_urls, ...business.evidence_urls].map((source, sourceIndex) => {
+                        const url = safeSourceUrl(source);
+                        return url ? <a key={`${business.business_name}-source-${sourceIndex}`} className="text-xs text-slate-500 underline hover:text-cyan-300" href={url} target="_blank" rel="noopener noreferrer">{sourceIndex === 0 && business.website_url ? 'Website' : 'Source'}</a> : null;
+                      })}
+                    </div>
+                  </div>
+                ))}
+                {discoveryResults.length === 0 && <p className="text-sm text-slate-400">No businesses with a name were returned.</p>}
+              </CardContent>
+            </Card>
+          )}
+        </div>
       )}
 
       {['Prospects', 'Field Mode', 'Intelligence', 'Campaigns', 'Messages', 'Follow-ups', 'Team', 'Analytics', 'AI Configuration'].includes(tab) && (
